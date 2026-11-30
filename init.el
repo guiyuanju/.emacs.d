@@ -645,7 +645,9 @@
     "*"   '(iuiw-search-symbol-at-point :which-key "search symbol")
     ":"   '(execute-extended-command :which-key "M-x")
     ";"   '(dired-jump :which-key "dired here")
-    "`"   '(mode-line-other-buffer :which-key "last buffer")
+    ;; 按本窗口的历史回退；`mode-line-other-buffer' 取全局最近选中的 buffer，
+    ;; 从 diff 跳到代码后会回到 side window 里的 diff 而不是 agent。
+    "`"   '(evil-switch-to-windows-last-buffer :which-key "last buffer")
     "\\"  '(vertico-repeat :which-key "resume completion")
     "'"   '(iuiw-ghostel-toggle :which-key "terminal")
     "u"   '(vundo :which-key "undo tree")
