@@ -80,10 +80,13 @@ of columns or lines, sizes a window made for the diff."
                 default-directory (buffer-local-value 'default-directory agent))
           (current-buffer)))))
 
-(defun overlook-agent-diff--run-diff (old new label)
-  "Unified diff of strings OLD and NEW, both named LABEL; nil when equal."
+(defun overlook-agent-diff--run-diff (old new file)
+  "Unified diff of strings OLD and NEW of FILE; nil when equal.
+It is in Git's format, with FILE relative to `default-directory', so
+`diff-font-lock-prettify' turns its header into one line."
   (let ((old-file (make-temp-file "overlook-diff-old"))
         (new-file (make-temp-file "overlook-diff-new"))
+        (name (file-relative-name file))
         (coding-system-for-write 'utf-8-unix)
         (coding-system-for-read 'utf-8-unix))
     (unwind-protect
@@ -93,8 +96,11 @@ of columns or lines, sizes a window made for the diff."
           (with-temp-buffer
             (call-process diff-command nil t nil
                           (format "-U%d" overlook-agent-diff-context)
-                          "--label" label "--label" label old-file new-file)
+                          "--label" (concat "a/" name) "--label" (concat "b/" name)
+                          old-file new-file)
             (unless (zerop (buffer-size))
+              (goto-char (point-min))
+              (insert (format "diff --git a/%s b/%s\n" name name))
               (buffer-string))))
       (delete-file old-file)
       (delete-file new-file))))
