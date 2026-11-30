@@ -16,6 +16,7 @@
 (require 'elfeed-show)
 (require 'elfeed-search)
 (require 'elfeed-link)
+(require 'iuiw-layout)
 
 (declare-function eww-readable-dom "eww")
 (declare-function gptel-make-deepseek "gptel-openai-extras")
@@ -524,7 +525,7 @@ The digest stays on the side."
                        (truncate-string-to-width text 400 nil nil "…")))))))
 
 (defun iuiw-elfeed-ai--digest (backend entries filter)
-  "Digest ENTRIES with BACKEND into the side window, titled by FILTER."
+  "Digest ENTRIES with BACKEND into the main area, titled by FILTER."
   (let ((buf (get-buffer-create "*elfeed-digest*"))
         (focus iuiw-elfeed-ai-digest-focus)
         body)
@@ -538,8 +539,7 @@ The digest stays on the side."
                 "\n")
         (setq body (point-marker))
         (insert "生成中…\n")))
-    (display-buffer buf '(display-buffer-in-side-window
-                          (side . right) (window-width . 0.4)))
+    (display-buffer buf iuiw-layout-main-action)
     (let ((started nil))
       (cl-flet ((write (text &optional replace)
                   (when (buffer-live-p buf)
@@ -564,7 +564,7 @@ The digest stays on the side."
 
 ;;;###autoload
 (defun iuiw-elfeed-ai-digest (&optional edit-focus)
-  "Digest the entries the search buffer shows in a side window.
+  "Digest the entries the search buffer shows in the main area.
 With EDIT-FOCUS, change the focus first."
   (interactive "P" elfeed-search-mode)
   (let ((entries (seq-take elfeed-search-entries iuiw-elfeed-ai-digest-limit)))

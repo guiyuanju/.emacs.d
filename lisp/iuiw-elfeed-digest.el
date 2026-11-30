@@ -47,7 +47,7 @@
         (nreverse points)))))
 
 (defun iuiw-elfeed-digest--show (file)
-  "Show digest FILE in a side window."
+  "Show digest FILE in the main area."
   (require 'elfeed)
   (require 'iuiw-elfeed-ai)
   (let ((buf (get-buffer-create "*elfeed-digest*")))
@@ -56,12 +56,11 @@
         (erase-buffer)
         (insert-file-contents file)
         (iuiw-elfeed-ai-digest-mode)))
-    (select-window (display-buffer buf '(display-buffer-in-side-window
-                                         (side . right) (window-width . 0.4))))))
+    (select-window (display-buffer buf iuiw-layout-main-action))))
 
 ;;;###autoload
 (defun iuiw-elfeed-digest-open ()
-  "Show the latest digest in a side window."
+  "Show the latest digest in the main area."
   (interactive)
   (iuiw-daily-open 'elfeed-digest))
 

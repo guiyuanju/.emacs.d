@@ -68,8 +68,6 @@
 (global-so-long-mode 1)
 (electric-pair-mode 1)
 (winner-mode 1)
-(keymap-global-set "s-j" (lambda () (interactive) (other-window 1)))
-(keymap-global-set "s-k" (lambda () (interactive) (other-window -1)))
 
 ;; A minimal mode line: modified flag, buffer, position, branch, and major mode.
 ;; No mule/remote/frame info, minor-mode lighters, or misc info.  Evil inserts
@@ -865,6 +863,22 @@
 
 ;;; Popups and terminal
 
+;; 主区放 agent 或代码，side window 里打开的文件替换主区，不切开它。
+;; s-h 左 side、s-l 右 side、s-j 底部、s-k 主区；没显示的区域先打开（overlook、diff、popper）。
+(use-package iuiw-layout
+  :ensure nil
+  :demand t
+  :bind (("s-h" . iuiw-layout-goto-left)
+         ("s-l" . iuiw-layout-goto-right)
+         ("s-j" . iuiw-layout-goto-bottom)
+         ("s-k" . iuiw-layout-goto-main))
+  :config
+  ;; 每台 Mac 第一次启动时把「Hide Emacs」挪离 ⌘H，见函数注释。
+  (when (featurep 'ns) (iuiw-layout-free-cmd-h))
+  (iuiw-layout-auto-hide-bottom-mode 1)
+  (add-to-list 'display-buffer-alist
+               '(iuiw-layout-file-from-side-p iuiw-layout-display-in-main)))
+
 (use-package popper
   :demand t
   :bind (("C-`" . popper-toggle)
@@ -873,8 +887,9 @@
   (popper-reference-buffers
    '("\\*Messages\\*" "\\*Warnings\\*" "\\*Backtrace\\*"
      "\\*Async Shell Command\\*" "\\*eldoc\\*" "Output\\*$" "\\*quickrun\\*"
-     help-mode eshell-mode compilation-mode xref--xref-buffer-mode
-     flymake-diagnostics-buffer-mode ghostel-mode))
+     "\\*Compile-Log\\*" "\\*Flymake log\\*" "\\*agent update\\*"
+     help-mode apropos-mode occur-mode eshell-mode compilation-mode iuiw-assistant-result-mode
+     xref--xref-buffer-mode flymake-diagnostics-buffer-mode ghostel-mode))
   (popper-window-height 0.35)
   :init
   (require 'project)

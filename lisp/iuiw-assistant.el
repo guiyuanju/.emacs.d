@@ -10,6 +10,7 @@
 (require 'agent-shell)
 (require 'agent-shell-antigravity)
 (require 'markdown-mode)
+(require 'iuiw-layout)
 
 (defgroup iuiw-assistant nil
   "Project-independent assistant."
@@ -53,9 +54,7 @@ work on the paragraph at point."
   "Display action of the task result buffer."
   :type 'sexp)
 
-(defcustom iuiw-assistant-chat-display-action
-  '((display-buffer-reuse-window display-buffer-in-side-window)
-    (side . right) (window-width . 0.4))
+(defcustom iuiw-assistant-chat-display-action iuiw-layout-main-action
   "Display action of the chat shell."
   :type 'sexp)
 
