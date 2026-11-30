@@ -98,4 +98,29 @@
           (overlook-agent-diff-test--edit agent "t2" "/nonexistent/c" "c\n" "d\n"))
         (should (equal shown (list (get-buffer (overlook-agent-diff--buffer-name agent)))))))))
 
+(ert-deftest overlook-agent-diff-comes-and-goes-with-its-agent ()
+  (overlook-agent-diff-test--with-agent agent
+    (overlook-agent-diff-test--edit agent "t1" "/nonexistent/a" "a\n" "b\n")
+    (let ((diff (get-buffer (overlook-agent-diff--buffer-name agent)))
+          (file (generate-new-buffer "diff-file"))
+          (config (current-window-configuration)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'overlook-agent-p) (lambda (buffer) (eq buffer agent)))
+                    ;; Batch Emacs runs no window change functions to track it.
+                    ((symbol-function 'window-old-buffer) #'ignore))
+            (delete-other-windows)
+            (switch-to-buffer agent)
+            (overlook-agent-diff--follow (selected-frame))
+            (should (equal (overlook-agent-diff--side-windows (selected-frame))
+                           (list (get-buffer-window diff))))
+            ;; A file in the agent's place takes the diff away too.
+            (switch-to-buffer file)
+            (overlook-agent-diff--follow (selected-frame))
+            (should-not (get-buffer-window diff))
+            (switch-to-buffer agent)
+            (overlook-agent-diff--follow (selected-frame))
+            (should (get-buffer-window diff)))
+        (set-window-configuration config)
+        (kill-buffer file)))))
+
 ;;; overlook-agent-diff-test.el ends here

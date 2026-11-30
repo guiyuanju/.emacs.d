@@ -468,7 +468,14 @@ Like Magit's, it highlights and folds with SECTION."
 (defun overlook-main-window ()
   "Select the most recently used window that is not a side window."
   (when (window-parameter (selected-window) 'window-side)
-    (select-window (get-mru-window nil nil t))))
+    ;; `get-mru-window' can return another side window, such as an agent's diff.
+    (when-let* ((windows (seq-remove (lambda (window) (window-parameter window 'window-side))
+                                     (window-list nil 'nomini))))
+      (select-window (seq-reduce (lambda (best window)
+                                   (if (> (window-use-time window) (window-use-time best))
+                                       window
+                                     best))
+                                 (cdr windows) (car windows))))))
 
 ;;; Render
 

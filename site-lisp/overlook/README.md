@@ -199,7 +199,7 @@ turn on.
 | `overlook-worktree` | Git worktree operations, independent of agents and courier |
 | `overlook-agent`, `overlook-agent-shell` | agents under each project, run in agent-shell |
 | `overlook-agent-worktree` | agents started in a worktree of their project, from the keyboard or the dashboard |
-| `overlook-agent-diff` | each file edit an agent finishes shown as a diff beside the agent, approved or not; the buffer holds the turn's edits and pops up only while the agent is shown |
+| `overlook-agent-diff` | each file edit an agent finishes shown as a diff beside the agent, approved or not; the buffer holds the turn's edits and pops up only while the agent is shown, in a side window on the right that comes and goes with the agent: showing the agent in a main window brings it back, showing anything else there closes it |
 | `overlook-markers` | folders of several repos as one project |
 | `overlook-usage` (+ `-deepseek`, `-antigravity`) | plan usage and balances |
 | `overlook-agent-courier` | agents messaging, spawning and watching each other; personas |
