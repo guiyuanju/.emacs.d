@@ -414,6 +414,12 @@
                                      ,global-hl-line-buffers))
   (global-hl-line-mode 1))
 
+(use-package iuiw-hl-line
+  :ensure nil
+  :after hl-line
+  :config
+  (advice-add 'global-hl-line-window-redisplay :after #'iuiw-hl-line-hints))
+
 (use-package corfu
   :custom
   (corfu-auto t)
