@@ -974,6 +974,16 @@
     (add-hook 'magit-pre-refresh-hook #'diff-hl-magit-pre-refresh)
     (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)))
 
+(use-package diff-mode
+  :ensure nil
+  :custom
+  ;; File headers as one line, and + and - moved into the fringe.
+  (diff-font-lock-prettify t))
+
+(use-package iuiw-diff
+  :ensure nil
+  :hook (diff-mode . iuiw-diff-wrap-at-code))
+
 (use-package iuiw-diff-hl
   :ensure nil
   :commands (iuiw-diff-hl-against-branch iuiw-diff-hl-vdiff
