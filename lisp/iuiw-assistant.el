@@ -48,12 +48,6 @@ work on the paragraph at point."
   "Languages offered for instructions with a %s, with their keys."
   :type '(repeat (list character string)))
 
-(defcustom iuiw-assistant-result-display-action
-  '((display-buffer-reuse-window display-buffer-in-side-window)
-    (side . bottom) (window-height . 0.3))
-  "Display action of the task result buffer."
-  :type 'sexp)
-
 (defcustom iuiw-assistant-chat-display-action iuiw-layout-main-action
   "Display action of the chat shell."
   :type 'sexp)
@@ -201,7 +195,8 @@ See `iuiw-assistant-default-input'."
                (result (iuiw-assistant--result-buffer start end))
                (token nil))
     (deactivate-mark)
-    (display-buffer result iuiw-assistant-result-display-action)
+    ;; popper 把它放在底部，见 init.el 的 `popper-reference-buffers'。
+    (display-buffer result)
     (setq iuiw-assistant--running t)
     (with-current-buffer shell
       (setq token
