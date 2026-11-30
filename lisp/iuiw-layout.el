@@ -91,9 +91,17 @@ Says to restart Emacs when it changes it."
     (popper-toggle)))
 
 (defun iuiw-layout-goto-main ()
-  "Select the main window last used."
+  "Select the main window showing an agent, else the main window last used.
+The main area can hold other windows beside the agent, as a magit diff
+split off it."
   (interactive)
-  (when-let* ((window (iuiw-layout-main-window)))
+  (when-let* ((window (or (seq-find (lambda (window)
+                                      (and (not (window-parameter window 'window-side))
+                                           (fboundp 'overlook-agent-p)
+                                           (overlook-agent-p (window-buffer window))))
+                                    (sort (window-list nil 'nomini)
+                                          :key #'window-use-time :reverse t))
+                          (iuiw-layout-main-window))))
     (select-window window)))
 
 ;;; Bottom popups
