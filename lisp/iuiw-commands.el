@@ -63,11 +63,6 @@ With FORCE, do not ask for confirmation."
   (interactive)
   (consult-ripgrep (locate-dominating-file default-directory ".git")))
 
-(defun iuiw-search-symbol-at-point ()
-  "Run project ripgrep for the symbol at point."
-  (interactive)
-  (consult-ripgrep nil (thing-at-point 'symbol t)))
-
 (defun iuiw-toggle-line-numbers ()
   "Cycle absolute, relative, and hidden line numbers."
   (interactive)
@@ -81,17 +76,6 @@ With FORCE, do not ask for confirmation."
           (setq display-line-numbers next))
       (display-line-numbers-mode -1))
     (message "Line numbers: %s" (or next "off"))))
-
-(defun iuiw-toggle-delete-other-windows ()
-  "Delete other windows, or restore the previous layout when alone."
-  (interactive)
-  (if (and winner-mode (one-window-p))
-      (winner-undo)
-    (delete-other-windows)))
-
-(defun iuiw-recenter-after-save-place (&rest _)
-  "Recenter after `save-place-mode' restores point."
-  (when buffer-file-name (ignore-errors (recenter))))
 
 (defun iuiw-reveal-in-finder ()
   "Reveal the current path in Finder."

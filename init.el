@@ -620,8 +620,7 @@
 
 (use-package iuiw-commands
   :ensure nil
-  :demand t
-  :hook (save-place-after-find-file . iuiw-recenter-after-save-place))
+  :demand t)
 
 ;;; Keybindings
 
@@ -641,7 +640,7 @@
     ","   '(consult-buffer :which-key "switch buffer")
     "/"   '(iuiw-search-repo :which-key "search repo")
     "?"   '(consult-ripgrep :which-key "search project")
-    "*"   '(iuiw-search-symbol-at-point :which-key "search symbol")
+    "*"   '(consult-ripgrep :which-key "search symbol")
     ":"   '(execute-extended-command :which-key "M-x")
     ";"   '(dired-jump :which-key "dired here")
     ;; 按本窗口的历史回退；`mode-line-other-buffer' 取全局最近选中的 buffer，
@@ -851,8 +850,7 @@
   (general-def evil-window-map
     "d" #'evil-window-delete
     "u" #'winner-undo
-    "U" #'winner-redo
-    "m" #'iuiw-toggle-delete-other-windows)
+    "U" #'winner-redo)
   (general-def
     :states '(normal motion visual)
     :keymaps 'override
