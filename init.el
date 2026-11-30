@@ -322,6 +322,14 @@
   :config
   (vertico-mode 1))
 
+(use-package consult-dir
+  :bind (("C-x C-d" . consult-dir)
+         :map vertico-map
+         ;; In a file prompt: replace the path with a recent or project directory,
+         ;; or jump to a file below one.
+         ("C-x C-d" . consult-dir)
+         ("C-x C-j" . consult-dir-jump-file)))
+
 (use-package vertico-directory
   :ensure nil
   :after vertico
