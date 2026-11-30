@@ -14,16 +14,14 @@
 
 (require 'seq)
 
+(declare-function overlook-last-main-window "overlook" ())
+
 (defun iuiw-layout-main-window ()
   "The window of the main area to show a buffer in.
 The selected window when it is not a side window, else the most
 recently used window that is not."
   (if (window-parameter (selected-window) 'window-side)
-      (when-let* ((windows (seq-remove (lambda (window) (window-parameter window 'window-side))
-                                       (window-list nil 'nomini))))
-        (seq-reduce (lambda (best window)
-                      (if (> (window-use-time window) (window-use-time best)) window best))
-                    (cdr windows) (car windows)))
+      (overlook-last-main-window)
     (selected-window)))
 
 (defun iuiw-layout-display-in-main (buffer alist)
