@@ -22,7 +22,6 @@
       save-interprogram-paste-before-kill t
       kill-do-not-save-duplicates t
       help-window-select t
-      window-combination-resize t
       reb-re-syntax 'string
       ;; ffap 遇到像主机名的文本会去 ping，可能卡住。
       ffap-machine-p-known 'reject
