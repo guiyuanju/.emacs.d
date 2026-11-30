@@ -111,7 +111,10 @@
         ;; Diff lines keep only their colored background, so the code on them
         ;; can show its own syntax colors.
         (fg-added fg-main)
-        (fg-removed fg-main)))
+        (fg-removed fg-main)
+        ;; Faint backgrounds, so the code's own colors stay in front.
+        (bg-added bg-added-faint)
+        (bg-removed bg-removed-faint)))
 (load-theme 'modus-vivendi t)
 
 ;; 在 load-theme 之后加载：用到 Modus 的配色宏。
