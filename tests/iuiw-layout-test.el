@@ -72,4 +72,20 @@
       (set-window-configuration config)
       (mapc #'kill-buffer (list main-buffer popup)))))
 
+(ert-deftest iuiw-layout-goto-main-prefers-the-agent ()
+  (let ((agent (generate-new-buffer "layout-agent"))
+        (other (generate-new-buffer "layout-other"))
+        (config (current-window-configuration)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'overlook-agent-p) (lambda (buffer) (eq buffer agent))))
+          (delete-other-windows)
+          (switch-to-buffer agent)
+          (let ((agent-window (selected-window)))
+            (select-window (split-window-right))
+            (switch-to-buffer other)
+            (iuiw-layout-goto-main)
+            (should (eq (selected-window) agent-window))))
+      (set-window-configuration config)
+      (mapc #'kill-buffer (list agent other)))))
+
 ;;; iuiw-layout-test.el ends here
