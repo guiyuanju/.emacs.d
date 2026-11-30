@@ -371,6 +371,27 @@
   :config
   (which-key-mode 1))
 
+(use-package vundo
+  :after evil
+  :config
+  ;; vundo puts itself in `evil-emacs-state-modes', and evil sets the state
+  ;; after evil-collection's `vundo-mode-hook' asks for normal, so its keys
+  ;; never apply.  Its j and k remap `evil-next-line', not the visual-line
+  ;; motions bound here.
+  (evil-set-initial-state 'vundo-mode 'normal)
+  (evil-define-key 'normal vundo-mode-map
+    "j" #'vundo-next
+    "k" #'vundo-previous)
+  ;; Unicode's lines, but not its ○ and ●: Sarasa Mono draws those full width,
+  ;; which pushes the lines after a node out of their columns.
+  (setq vundo-glyph-alist `((selected-node . ?•) (node . ?◦)
+                            ,@(seq-remove (lambda (glyph)
+                                            (memq (car glyph) '(selected-node node)))
+                                          vundo-unicode-symbols))
+        vundo-compact-display t)
+  ;; Undo and redo briefly show the undo tree, so an undo is not missed.
+  (vundo-popup-mode 1))
+
 (use-package hl-line
   :ensure nil
   :demand t
@@ -585,6 +606,7 @@
     "`"   '(mode-line-other-buffer :which-key "last buffer")
     "\\"  '(vertico-repeat :which-key "resume completion")
     "'"   '(iuiw-ghostel-toggle :which-key "terminal")
+    "u"   '(vundo :which-key "undo tree")
     "h"   '(:keymap help-map :which-key "help")
     "w"   '(:keymap evil-window-map :package evil :which-key "window")
     "x"   '(scratch-buffer :which-key "scratch")
