@@ -539,6 +539,36 @@
   :config
   (evil-commentary-mode 1))
 
+;; ys, cs and ds add, change and delete the pair around a text object.
+(use-package evil-surround
+  :after evil
+  :config
+  (global-evil-surround-mode 1))
+
+;; gs: type a few characters, then the label on the place to jump to.
+(use-package avy
+  :after evil
+  :config
+  (evil-define-key '(normal motion visual operator) 'global
+    "gs" #'evil-avy-goto-char-timer))
+
+;; Text objects and motions from tree-sitter: vaf picks a function, dic a
+;; class's body; ]f and [f go to the next and previous function.
+(use-package evil-textobj-tree-sitter
+  :after evil
+  :config
+  (keymap-set evil-outer-text-objects-map "f"
+              (evil-textobj-tree-sitter-get-textobj "function.outer"))
+  (keymap-set evil-inner-text-objects-map "f"
+              (evil-textobj-tree-sitter-get-textobj "function.inner"))
+  (keymap-set evil-outer-text-objects-map "c"
+              (evil-textobj-tree-sitter-get-textobj "class.outer"))
+  (keymap-set evil-inner-text-objects-map "c"
+              (evil-textobj-tree-sitter-get-textobj "class.inner"))
+  (evil-define-key '(normal motion visual) 'global
+    "]f" (lambda () (interactive) (evil-textobj-tree-sitter-goto-textobj "function.outer"))
+    "[f" (lambda () (interactive) (evil-textobj-tree-sitter-goto-textobj "function.outer" t))))
+
 (use-package nerd-icons)
 
 (use-package pulsar
