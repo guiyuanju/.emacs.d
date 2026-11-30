@@ -1,7 +1,8 @@
 ;;; iuiw-layout.el --- Main area of the frame layout -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; 布局：左边 overlook、右边 agent 的 diff 都是 side window，底部的临时
+;; 布局：左边 overlook、右边的 diff（agent 的，看板上打开的 VC、Magit diff）都是
+;; side window，底部的临时
 ;; buffer 交给 popper；其余普通窗口是主区，放 agent，或代码和要长时间看的
 ;; buffer（assistant 聊天、elfeed 摘要），它们互相替换。从 side window 里
 ;; 打开文件（diff 的 RET、底部 xref 和 compilation 的跳转）时，Emacs 默认会
@@ -30,6 +31,12 @@ A `display-buffer' action function; `quit-window' brings back what it
 replaced."
   (when-let* ((window (iuiw-layout-main-window)))
     (window--display-buffer buffer window 'reuse alist)))
+
+(defconst iuiw-layout-right-action
+  '((display-buffer-reuse-window display-buffer-in-side-window)
+    (side . right) (slot . 0) (window-width . 0.3)
+    (preserve-size . (t . nil)))
+  "Display action for diffs: the agent's, VC's and Magit's share one window.")
 
 (defconst iuiw-layout-main-action
   '((display-buffer-reuse-window iuiw-layout-display-in-main))

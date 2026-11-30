@@ -88,4 +88,20 @@
       (set-window-configuration config)
       (mapc #'kill-buffer (list agent other)))))
 
+(ert-deftest iuiw-layout-shows-diffs-in-the-right-side-window ()
+  (let ((main-buffer (generate-new-buffer "layout-main"))
+        (diff (with-current-buffer (generate-new-buffer "layout-diff") (diff-mode) (current-buffer)))
+        (config (current-window-configuration))
+        (display-buffer-alist
+         (list (cons '(derived-mode . diff-mode) iuiw-layout-right-action))))
+    (unwind-protect
+        (progn
+          (delete-other-windows)
+          (switch-to-buffer main-buffer)
+          (let ((window (display-buffer diff)))
+            (should (eq (window-parameter window 'window-side) 'right))
+            (should (eq (window-buffer (iuiw-layout-main-window)) main-buffer))))
+      (set-window-configuration config)
+      (mapc #'kill-buffer (list main-buffer diff)))))
+
 ;;; iuiw-layout-test.el ends here

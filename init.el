@@ -875,7 +875,11 @@
   (when (featurep 'ns) (iuiw-layout-free-cmd-h))
   (iuiw-layout-auto-hide-bottom-mode 1)
   (add-to-list 'display-buffer-alist
-               '(iuiw-layout-file-from-side-p iuiw-layout-display-in-main)))
+               '(iuiw-layout-file-from-side-p iuiw-layout-display-in-main))
+  ;; diff 都进右侧那个窗口，宽度一致：agent 的、看板上 RET 打开的（VC、Magit）。
+  (add-to-list 'display-buffer-alist
+               (cons '(or (derived-mode . diff-mode) (derived-mode . magit-diff-mode))
+                     iuiw-layout-right-action)))
 
 (use-package popper
   :demand t
