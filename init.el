@@ -1127,6 +1127,18 @@
   (compilation-scroll-output 'first-error)
   :hook (compilation-filter . ansi-color-compilation-filter))
 
+;; Code folding on evil's zc, zo, za, zM and zR; Emacs 31 folds tree-sitter
+;; modes by their syntax tree.
+(use-package hideshow
+  :ensure nil
+  :hook (prog-mode . hs-minor-mode))
+
+;; Follow a project's .editorconfig: indentation, tab width, final newline.
+(use-package editorconfig
+  :ensure nil
+  :config
+  (editorconfig-mode 1))
+
 (use-package iuiw-prog
   :ensure nil
   :demand t
