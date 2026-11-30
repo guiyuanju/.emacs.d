@@ -371,6 +371,20 @@
   :config
   (which-key-mode 1))
 
+(use-package hl-line
+  :ensure nil
+  :demand t
+  :config
+  ;; One overlay per window, moved before redisplay.  Emacs 31 leaves out the
+  ;; buffers `global-hl-line-buffers' rejects: by default minibuffers and
+  ;; hidden ones; here also agents and terminals, whose line is the prompt.
+  (setq global-hl-line-sticky-flag 'window
+        global-hl-line-buffers `(and (not (or (derived-mode . agent-shell-mode)
+                                              (derived-mode . ghostel-mode)
+                                              (derived-mode . eshell-mode)))
+                                     ,global-hl-line-buffers))
+  (global-hl-line-mode 1))
+
 (use-package corfu
   :custom
   (corfu-auto t)
