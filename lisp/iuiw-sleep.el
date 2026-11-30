@@ -45,11 +45,6 @@
                                     ("agent-shell (agent busy)" . "Agent"))))
                   why "Emacs")))
           system-sleep--sleep-block-tokens)))
-    (dolist (entry '((overlook-agent-resume--awake . "Agent continuation")))
-      (when (and (boundp (car entry))
-                 (processp (symbol-value (car entry)))
-                 (process-live-p (symbol-value (car entry))))
-        (push (cdr entry) owners)))
     (delete-dups owners)))
 
 (defun iuiw-sleep-mode-line ()
