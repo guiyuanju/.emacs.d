@@ -36,7 +36,10 @@
                                (number-sequence 1 20) "")))
           (overlook-agent-diff-test--edit agent "t1" file "line 12\n" "changed\n")
           (let ((text (overlook-agent-diff-test--text agent)))
-            (should (string-match-p (regexp-quote (concat "--- " file)) text))
+            ;; Git's header, which `diff-font-lock-prettify' shows as one line.
+            (should (string-match-p (concat "^diff --git a/.*" (regexp-quote (file-name-nondirectory file))
+                                            " b/.*\n--- a/.*\n\\+\\+\\+ b/")
+                                    text))
             (should (string-match-p "^@@ -9,7 \\+9,7 @@" text))
             (should (string-match-p "^-line 12$" text))
             (should (string-match-p "^\\+changed$" text))
