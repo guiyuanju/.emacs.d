@@ -1031,7 +1031,7 @@
     ;; 跳板机的 OTP 先从 authinfo 取，取不到再问。
     (advice-add 'magit-process-password-prompt :around #'iuiw-auth-magit-otp-prompt))
   :config
-  (setq magit-display-buffer-function #'iuiw-magit-display-buffer
+  (setq magit-display-buffer-function #'magit-display-buffer-fullframe-status-topleft-v1
         magit-bury-buffer-function #'magit-restore-window-configuration
         ;; Saving the repository's buffers before a refresh would run apheleia.
         magit-save-repository-buffers nil
@@ -1041,10 +1041,6 @@
   ;; blob buffer 里 g 绑着 revert-buffer，挡住了 evil 的 gg。
   (general-def :states '(normal visual) :keymaps 'magit-blob-mode-map
     "gg" #'evil-goto-first-line))
-
-(use-package iuiw-magit
-  :ensure nil
-  :commands iuiw-magit-display-buffer)
 
 (use-package vdiff
   :defer t
