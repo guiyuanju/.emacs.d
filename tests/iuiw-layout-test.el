@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'iuiw-layout)
+(require 'overlook)
 
 (ert-deftest iuiw-layout-file-from-a-side-window-replaces-the-main-window ()
   (let ((agent (generate-new-buffer "layout-agent"))

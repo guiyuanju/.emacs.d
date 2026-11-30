@@ -1534,6 +1534,8 @@
              overlook-close-project
              overlook-agent-project-root overlook-project-guess-root
              overlook-agent-shell-claude-switch-account)
+  ;; iuiw-layout 用它挑主区窗口。
+  :autoload overlook-last-main-window
   :hook (overlook-mode . pulsar-mode)
   :custom
   (overlook-side 'left)
