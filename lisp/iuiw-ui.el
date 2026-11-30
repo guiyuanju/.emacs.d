@@ -131,5 +131,17 @@
     (set-face-attribute 'header-line-inactive nil
                         :background bg-dim :foreground bg-active)))
 
+;; Modus fills diff-hl's whole fringe cell with the background color.  Draw the
+;; bitmap in that color instead, on the fringe's own background, so only the
+;; bitmap shows.  Custom specs, as diff-hl's faces may not exist yet.
+(defun iuiw-modus-diff-hl-faces ()
+  "Color diff-hl's fringe bitmaps with Modus's fringe colors."
+  (pcase-dolist (`(,face . ,color) '((diff-hl-insert . bg-added-fringe)
+                                     (diff-hl-delete . bg-removed-fringe)
+                                     (diff-hl-change . bg-changed-fringe)))
+    (custom-set-faces
+     `(,face ((t :foreground ,(modus-themes-get-color-value color t)
+                 :background unspecified))))))
+
 (provide 'iuiw-ui)
 ;;; iuiw-ui.el ends here

@@ -1,4 +1,4 @@
-;;; iuiw-diff.el --- diff-mode settings -*- lexical-binding: t; -*-
+;;; iuiw-diff.el --- diff-mode and diff-hl settings -*- lexical-binding: t; -*-
 
 ;;; Code:
 
@@ -12,6 +12,12 @@
               ;; fringe by `diff-font-lock-prettify', start a column left.
               adaptive-fill-first-line-regexp nil)
   (visual-wrap-prefix-mode 1))
+
+;;;###autoload
+(defun iuiw-diff-hl-bitmap (type _pos)
+  "diff-hl's fringe bitmap for a change of TYPE: diff-hl's wedge for a
+deletion, else the thin `iuiw-fringe-bar' defined in init.el."
+  (if (eq type 'delete) 'diff-hl-bmp-delete 'iuiw-fringe-bar))
 
 (provide 'iuiw-diff)
 ;;; iuiw-diff.el ends here
