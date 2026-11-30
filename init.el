@@ -1378,6 +1378,9 @@
 
 (add-to-list 'auto-mode-alist '("uv\\.lock\\'" . conf-toml-mode))
 
+;; .gitignore, .gitconfig and .gitattributes.
+(use-package git-modes)
+
 ;;; AI
 
 ;; agent 用 agent-shell 自己的命令启动，overlook 接管每个 agent-shell buffer 并按 project 分组显示在看板上。
