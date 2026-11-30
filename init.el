@@ -44,7 +44,6 @@
 (winner-mode 1)
 (keymap-global-set "s-j" (lambda () (interactive) (other-window 1)))
 (keymap-global-set "s-k" (lambda () (interactive) (other-window -1)))
-(fringe-mode 0)
 
 ;; A minimal mode line: modified flag, buffer, position, branch, and major mode.
 ;; No mule/remote/frame info, minor-mode lighters, or misc info.  Evil inserts
@@ -72,8 +71,10 @@
 (add-to-list 'default-frame-alist '(undecorated-round . t))
 ;; macOS native fullscreen exits on any Escape a focused xwidget leaves unhandled.
 (setq ns-use-native-fullscreen nil)
-;; Wrapped lines carry no curly arrows in the fringe.
-(setf (alist-get 'continuation (default-value 'fringe-indicator-alist)) '(nil nil))
+;; The fringe holds change and diagnostic marks only: no arrows on wrapped or
+;; cut lines.  Its width comes from spacious-padding.
+(setf (alist-get 'continuation (default-value 'fringe-indicator-alist)) '(nil nil)
+      (alist-get 'truncation (default-value 'fringe-indicator-alist)) '(nil nil))
 
 ;; Keep generated state out of the configuration root without another package.
 (defconst iuiw-state-directory (locate-user-emacs-file "var/"))
@@ -124,6 +125,8 @@
   (iuiw-ensure-fonts))
 (iuiw-modus-flat-faces)
 (add-hook 'modus-themes-after-load-theme-hook #'iuiw-modus-flat-faces)
+(iuiw-modus-diff-hl-faces)
+(add-hook 'modus-themes-after-load-theme-hook #'iuiw-modus-diff-hl-faces)
 
 ;;; Package manager
 
@@ -965,8 +968,14 @@
   (diff-hl-show-hunk-inline-hide-hunk t)
   (diff-hl-show-hunk-inline-smart-lines nil)
   (diff-hl-update-async t)
+  ;; A thin bar on each changed line, a wedge where lines were deleted, as
+  ;; Doom's vc-gutter +pretty does; not a fringe-wide block framed at each
+  ;; hunk's ends.  Colors come from `iuiw-modus-diff-hl-faces'.
+  (diff-hl-draw-borders nil)
+  (diff-hl-fringe-bmp-function #'iuiw-diff-hl-bitmap)
   :config
-  (diff-hl-margin-mode 1)
+  ;; 3 pixels wide, repeated down the whole line height.
+  (define-fringe-bitmap 'iuiw-fringe-bar [#b00011100] nil nil '(center t))
   (diff-hl-flydiff-mode 1)
   (global-diff-hl-mode 1)
   ;; Adding to the hooks before Magit defines them would drop Magit's own functions.
@@ -982,6 +991,7 @@
 
 (use-package iuiw-diff
   :ensure nil
+  :commands iuiw-diff-hl-bitmap
   :hook (diff-mode . iuiw-diff-wrap-at-code))
 
 (use-package iuiw-diff-hl
@@ -1050,6 +1060,12 @@
   (let ((treesit-auto-install-grammar 'always))
     (mapc #'treesit-ensure-installed '(go gomod))))
 
+
+(use-package flymake
+  :ensure nil
+  :custom
+  ;; diff-hl takes the left fringe.
+  (flymake-fringe-indicator-position 'right-fringe))
 
 (use-package eglot
   :ensure nil
