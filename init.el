@@ -683,7 +683,6 @@
     "ai" '(iuiw-agent-shell-pi :which-key "Pi agent")
     "al" '(overlook-agent-switch :which-key "list agents")
     "ad" '(overlook :which-key "dashboard")
-    "ar" '(overlook-agent-resume-toggle :which-key "continue after quota reset")
     "ae" '(overlook-agent-send :which-key "send to agent")
     "ag" '(iuiw-assistant-chat :which-key "assistant chat")
     "aq" '(iuiw-assistant-ask :which-key "ask assistant")
