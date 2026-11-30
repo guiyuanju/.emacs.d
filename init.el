@@ -374,9 +374,17 @@
 (use-package corfu
   :custom
   (corfu-auto t)
+  (corfu-cycle t)
+  ;; A sole exact match stays a candidate instead of being inserted.
+  (corfu-on-exact-match nil)
   (tab-always-indent 'complete)
   :config
-  (global-corfu-mode 1))
+  (global-corfu-mode 1)
+  (corfu-history-mode 1)
+  (corfu-popupinfo-mode 1)
+  (add-to-list 'savehist-additional-variables 'corfu-history)
+  ;; C-g and C-[ leave insert state without corfu's ESC binding.
+  (add-hook 'evil-insert-state-exit-hook #'corfu-quit))
 
 (use-package cape
   :init
