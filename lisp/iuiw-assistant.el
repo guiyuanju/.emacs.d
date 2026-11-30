@@ -24,7 +24,7 @@
   "Function returning the `agent-shell' config the assistant runs."
   :type 'function)
 
-(defcustom iuiw-assistant-config-options '(("thinking_level" . "low"))
+(defcustom iuiw-assistant-config-options '(("mode" . "yolo") ("thinking_level" . "low"))
   "ACP config options set on every assistant shell, as (ID . VALUE)."
   :type '(alist :key-type string :value-type string))
 

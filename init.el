@@ -1421,6 +1421,8 @@
   (agent-shell-session-strategy 'prompt)
   (agent-shell-session-restore-verbosity 'full)
   (agent-shell-openai-default-config-options '(("reasoning_effort" . "low")))
+  ;; "mode" 走 session/set_mode；yolo 自动批准所有工具。
+  (agent-shell-antigravity-default-config-options '(("mode" . "yolo") ("thinking_level" . "low")))
   (agent-shell-context-sources '(region))
   (agent-shell-dot-subdir-function #'iuiw-agent-shell-dot-subdir)
   (agent-shell-cwd-function #'iuiw-workspace-agent-root)
