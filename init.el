@@ -974,8 +974,9 @@
   (diff-hl-draw-borders nil)
   (diff-hl-fringe-bmp-function #'iuiw-diff-hl-bitmap)
   :config
-  ;; 3 pixels wide, repeated down the whole line height.
-  (define-fringe-bitmap 'iuiw-fringe-bar [#b00011100] nil nil '(center t))
+  ;; 3 pixels wide at the fringe's outer edge, as Doom's, so a gap separates it
+  ;; from the code; repeated down the whole line height.
+  (define-fringe-bitmap 'iuiw-fringe-bar [#b11100000] nil nil '(center t))
   (diff-hl-flydiff-mode 1)
   (global-diff-hl-mode 1)
   ;; Adding to the hooks before Magit defines them would drop Magit's own functions.
