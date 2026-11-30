@@ -936,7 +936,10 @@
     (advice-add 'magit-process-password-prompt :around #'iuiw-auth-magit-otp-prompt))
   :config
   (setq magit-display-buffer-function #'iuiw-magit-display-buffer
-        magit-bury-buffer-function #'magit-restore-window-configuration)
+        magit-bury-buffer-function #'magit-restore-window-configuration
+        ;; Saving the repository's buffers before a refresh would run apheleia.
+        magit-save-repository-buffers nil
+        magit-diff-refine-hunk t)
   (magit-add-section-hook 'magit-status-sections-hook
                           #'magit-insert-worktrees nil t)
   ;; blob buffer 里 g 绑着 revert-buffer，挡住了 evil 的 gg。
@@ -1041,6 +1044,14 @@
       "e" #'iuiw-diff-hl-show-hunk-vdiff)))
 
 ;;; Programming
+
+(use-package compile
+  :ensure nil
+  :custom
+  (compilation-always-kill t)
+  (compilation-ask-about-save nil)
+  (compilation-scroll-output 'first-error)
+  :hook (compilation-filter . ansi-color-compilation-filter))
 
 (use-package iuiw-prog
   :ensure nil
