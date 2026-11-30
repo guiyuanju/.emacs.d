@@ -25,7 +25,28 @@
       window-combination-resize t
       reb-re-syntax 'string
       ;; ffap 遇到像主机名的文本会去 ping，可能卡住。
-      ffap-machine-p-known 'reject)
+      ffap-machine-p-known 'reject
+      ;; y/n for every yes-or-no question; keys echo almost at once.
+      use-short-answers t
+      echo-keystrokes 0.02
+      ;; The point cannot move into the minibuffer's prompt.
+      minibuffer-prompt-properties '(read-only t cursor-intangible t face minibuffer-prompt)
+      ;; No .#file symlinks for agents and tools to trip over in the repos.
+      create-lockfiles nil
+      ;; Scroll line by line past the window's edge instead of recentering,
+      ;; and keep the point's screen position on page scrolls.
+      scroll-conservatively 10
+      scroll-margin 0
+      scroll-preserve-screen-position t
+      auto-window-vscroll nil
+      fast-but-imprecise-scrolling t
+      hscroll-margin 2
+      hscroll-step 1
+      ;; Also show the pair when the point is just inside a paren or in the
+      ;; indentation before one.
+      show-paren-when-point-inside-paren t
+      show-paren-when-point-in-periphery t
+      vc-handled-backends '(Git))
 
 (setq-default indent-tabs-mode nil
               tab-width 2
@@ -34,12 +55,17 @@
               cursor-in-non-selected-windows nil)
 
 (add-hook 'after-save-hook #'executable-make-buffer-file-executable-if-script-p)
+(add-hook 'minibuffer-setup-hook #'cursor-intangible-mode)
+;; SPC is the leader; in a y-or-n question it answers yes.  A nil binding
+;; would fall through to `query-replace-map', so ask again instead.
+(keymap-set y-or-n-p-map "SPC" #'y-or-n-p-insert-other)
 
 (dolist (mode '(menu-bar-mode tool-bar-mode scroll-bar-mode tooltip-mode
                 blink-cursor-mode))
   (when (fboundp mode) (funcall mode -1)))
 
 (global-auto-revert-mode 1)
+(global-so-long-mode 1)
 (electric-pair-mode 1)
 (winner-mode 1)
 (keymap-global-set "s-j" (lambda () (interactive) (other-window 1)))
@@ -415,7 +441,9 @@
         evil-ex-search-vim-style-regexp t
         evil-kill-on-visual-paste nil
         evil-respect-visual-line-mode t
-        evil-disable-insert-state-bindings t)
+        evil-disable-insert-state-bindings t
+        evil-kbd-macro-suppress-motion-error t
+        evil-ex-interactive-search-highlight 'selected-window)
   ;; xref 排第一，gd 才会进 xref 栈，C-t 能退回。
   (setq evil-goto-definition-functions
         '(evil-goto-definition-xref evil-goto-definition-imenu
@@ -508,8 +536,8 @@
 
 (use-package iuiw-commands
   :ensure nil
-  :config
-  (advice-add 'save-place-find-file-hook :after #'iuiw-recenter-after-save-place))
+  :demand t
+  :hook (save-place-after-find-file . iuiw-recenter-after-save-place))
 
 ;;; Keybindings
 
