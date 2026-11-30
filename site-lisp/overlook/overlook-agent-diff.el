@@ -29,6 +29,11 @@
 ;; turn, newest last; the next prompt starts it afresh.  It pops up only
 ;; while the agent is shown on the selected frame; otherwise it fills
 ;; quietly, and `overlook-agent-diff-show' shows it.
+;;
+;; The diff goes with its agent: it sits in a side window on the right,
+;; which other buffers do not take, so showing an agent in a main window
+;; brings its diff back, and showing anything else there, such as a file
+;; opened from the diff, closes it.
 
 ;;; Code:
 
@@ -40,13 +45,17 @@
   :group 'overlook)
 
 (defcustom overlook-agent-diff-display-action
-  '((display-buffer-reuse-window display-buffer-use-some-window display-buffer-pop-up-window)
-    (inhibit-same-window . t)
-    (window-width . 0.3))
-  "How to show an agent's diff buffer when an edit finishes.
-A `display-buffer' action; the agent's window is never used.  Its
-`window-width' or `window-height', a fraction of the frame or a number
-of columns or lines, sizes a window made for the diff."
+  '((display-buffer-reuse-window display-buffer-in-side-window)
+    (side . right) (slot . 0)
+    (window-width . 0.3)
+    ;; Else, with `window-combination-resize', it takes a share of the
+    ;; width each time the dashboard beside it closes and opens.
+    (preserve-size . (t . nil)))
+  "How to show an agent's diff buffer beside the agent.
+A `display-buffer' action.  Use a side window, which the agent and the
+files opened from the diff do not take; in a main window it would be
+replaced by them.  Its `window-width' or `window-height', a fraction of
+the frame or a number of columns or lines, sizes the window."
   :type 'sexp)
 
 (defcustom overlook-agent-diff-context 3
@@ -190,6 +199,35 @@ at point."
     (unless buffer (user-error "No edits from %s yet" (buffer-name agent)))
     (display-buffer buffer overlook-agent-diff-display-action)))
 
+(defun overlook-agent-diff--side-windows (frame)
+  "FRAME's side windows showing a diff buffer."
+  (seq-filter (lambda (window)
+                (and (window-parameter window 'window-side)
+                     (buffer-local-value 'overlook-agent-diff--agent (window-buffer window))))
+              (window-list frame 'nomini)))
+
+(defun overlook-agent-diff--follow (frame)
+  "Pair FRAME's diff side window with the agent its main windows show.
+For `window-buffer-change-functions'.  Acts only when a main window
+changed buffer, so a diff closed by hand stays closed."
+  (let* ((main (seq-remove (lambda (window) (window-parameter window 'window-side))
+                           (window-list frame 'nomini)))
+         (changed (seq-remove (lambda (window) (eq (window-old-buffer window) (window-buffer window)))
+                              main))
+         (agent (seq-find #'overlook-agent-p (mapcar #'window-buffer changed)))
+         (diff (and agent (get-buffer (overlook-agent-diff--buffer-name agent))))
+         (shown (mapcar #'window-buffer main)))
+    (when changed
+      (dolist (window (overlook-agent-diff--side-windows frame))
+        (let ((buffer (window-buffer window)))
+          (unless (if agent
+                      (eq buffer diff)
+                    (memq (buffer-local-value 'overlook-agent-diff--agent buffer) shown))
+            (ignore-errors (delete-window window)))))
+      (when (and diff (not (get-buffer-window diff frame)))
+        (with-selected-frame frame
+          (display-buffer diff overlook-agent-diff-display-action))))))
+
 ;;;###autoload
 (define-minor-mode overlook-agent-diff-mode
   "Show each file edit an agent finishes as a diff beside the agent."
@@ -197,7 +235,8 @@ at point."
   :group 'overlook-agent-diff
   (overlook-toggle-hooks
    overlook-agent-diff-mode
-   '((overlook-agent-event-functions overlook-agent-diff--event))))
+   '((overlook-agent-event-functions overlook-agent-diff--event)
+     (window-buffer-change-functions overlook-agent-diff--follow))))
 
 (provide 'overlook-agent-diff)
 ;;; overlook-agent-diff.el ends here
