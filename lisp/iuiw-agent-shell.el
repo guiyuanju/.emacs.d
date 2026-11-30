@@ -13,14 +13,13 @@
 (declare-function overlook-agent-show "overlook-agent")
 (declare-function overlook-current-project "overlook")
 (declare-function overlook-agent-worktree-command "overlook-agent-worktree" (name))
-(declare-function iuiw-assistant-shell-p "iuiw-assistant")
 (declare-function modus-themes-get-color-value "modus-themes")
 
 (defun iuiw-agent-shell-toggle (&optional arg)
   "Show the most recently used agent in the current project.
-Assistant shells are skipped.  Inside an agent, with prefix ARG, or
-without a project agent, delegate to `agent-shell' to keep its toggle
-and startup behavior."
+Assistant shells, which overlook ignores, are skipped.  Inside an
+agent, with prefix ARG, or without a project agent, delegate to
+`agent-shell' to keep its toggle and startup behavior."
   (interactive "P")
   (require 'overlook-agent)
   (let* ((project (overlook-current-project))
@@ -31,9 +30,7 @@ and startup behavior."
                                     'agent-shell-viewport-edit-mode))
                project
                (seq-find (lambda (buffer)
-                           (and (equal project (overlook-agent-project buffer))
-                                (not (with-current-buffer buffer
-                                       (iuiw-assistant-shell-p)))))
+                           (equal project (overlook-agent-project buffer)))
                          (agent-shell-buffers)))))
     (if buffer
         (overlook-agent-show buffer)
