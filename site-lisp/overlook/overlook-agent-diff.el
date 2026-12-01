@@ -81,11 +81,31 @@ It is then not shown again until `overlook-agent-diff-show'.")
   "Name of AGENT buffer's diff buffer."
   (format "*overlook-diff: %s*" (buffer-name agent)))
 
+(defvar-local overlook-agent-diff--diff nil
+  "In an agent buffer, its diff buffer.")
+
+(defun overlook-agent-diff--get (agent)
+  "AGENT buffer's diff buffer, or nil.
+Looked up from the agent rather than by name: a restarted agent takes
+the old one's name, and its diffs are not the new session's."
+  (when-let* (((buffer-live-p agent))
+              (buffer (buffer-local-value 'overlook-agent-diff--diff agent))
+              ((buffer-live-p buffer)))
+    buffer))
+
+(defun overlook-agent-diff--agent-killed ()
+  "Kill the diff buffer of the agent being killed."
+  (when (buffer-live-p overlook-agent-diff--diff)
+    (kill-buffer overlook-agent-diff--diff)))
+
 (defun overlook-agent-diff--buffer (agent)
   "AGENT buffer's diff buffer, made when missing."
-  (let ((name (overlook-agent-diff--buffer-name agent)))
-    (or (get-buffer name)
-        (with-current-buffer (get-buffer-create name)
+  (or (overlook-agent-diff--get agent)
+      (let ((buffer (generate-new-buffer (overlook-agent-diff--buffer-name agent))))
+        (with-current-buffer agent
+          (setq overlook-agent-diff--diff buffer)
+          (add-hook 'kill-buffer-hook #'overlook-agent-diff--agent-killed nil t))
+        (with-current-buffer buffer
           (diff-mode)
           ;; The file holds neither the removed lines nor, after later
           ;; edits, the added ones, so highlight the hunk text alone.
@@ -93,7 +113,7 @@ It is then not shown again until `overlook-agent-diff-show'.")
           (setq buffer-read-only t
                 overlook-agent-diff--agent agent
                 default-directory (buffer-local-value 'default-directory agent))
-          (current-buffer)))))
+          buffer))))
 
 (defun overlook-agent-diff--run-diff (old new file)
   "Unified diff of strings OLD and NEW of FILE; nil when equal.
@@ -180,7 +200,7 @@ Return the buffer's position where they start, or nil when nothing was added."
   "Follow EVENT of AGENT buffer: show a finished edit, or start a turn."
   (pcase (plist-get event :type)
     ('prompt
-     (when-let* ((buffer (get-buffer (overlook-agent-diff--buffer-name agent))))
+     (when-let* ((buffer (overlook-agent-diff--get agent)))
        (with-current-buffer buffer (setq overlook-agent-diff--stale t))))
     ('tool
      (when-let* (((equal (plist-get event :status) "completed"))
@@ -202,7 +222,7 @@ at point."
              (seq-find #'overlook-agent-p
                        (mapcar #'window-buffer (window-list)))
              (user-error "No agent here"))))
-  (let ((buffer (get-buffer (overlook-agent-diff--buffer-name agent))))
+  (let ((buffer (overlook-agent-diff--get agent)))
     (unless buffer (user-error "No edits from %s yet" (buffer-name agent)))
     (with-current-buffer buffer (setq overlook-agent-diff--hidden nil))
     (display-buffer buffer overlook-agent-diff-display-action)))
@@ -250,7 +270,7 @@ changed buffer, and does not bring back a diff closed by hand."
          (changed (seq-remove (lambda (window) (eq (window-old-buffer window) (window-buffer window)))
                               main))
          (agent (seq-find #'overlook-agent-p (mapcar #'window-buffer changed)))
-         (diff (and agent (get-buffer (overlook-agent-diff--buffer-name agent))))
+         (diff (and agent (overlook-agent-diff--get agent)))
          (shown (mapcar #'window-buffer main)))
     (when changed
       (dolist (window (overlook-agent-diff--side-windows frame))
