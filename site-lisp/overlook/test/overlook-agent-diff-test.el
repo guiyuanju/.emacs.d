@@ -123,4 +123,42 @@
         (set-window-configuration config)
         (kill-buffer file)))))
 
+;; Batch Emacs runs no window change functions, so the test calls them.
+(ert-deftest overlook-agent-diff-closed-by-hand-stays-closed-until-shown ()
+  (overlook-agent-diff-test--with-agent agent
+    (overlook-agent-diff-test--edit agent "t1" "/nonexistent/a" "a\n" "b\n")
+    (let ((diff (get-buffer (overlook-agent-diff--buffer-name agent)))
+          (file (generate-new-buffer "diff-file"))
+          (config (current-window-configuration))
+          (frame (selected-frame)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'overlook-agent-p) (lambda (buffer) (eq buffer agent)))
+                    ((symbol-function 'window-old-buffer) #'ignore))
+            (delete-other-windows)
+            (switch-to-buffer agent)
+            (overlook-agent-diff--follow frame)
+            (overlook-agent-diff--note-closed frame)
+            ;; Closed by the file in the agent's place: not by hand.
+            (switch-to-buffer file)
+            (overlook-agent-diff--follow frame)
+            (overlook-agent-diff--note-closed frame)
+            (switch-to-buffer agent)
+            (overlook-agent-diff--follow frame)
+            (overlook-agent-diff--note-closed frame)
+            (should (get-buffer-window diff))
+            ;; Closed by hand beside the agent.
+            (delete-window (get-buffer-window diff))
+            (overlook-agent-diff--note-closed frame)
+            (switch-to-buffer file)
+            (overlook-agent-diff--follow frame)
+            (switch-to-buffer agent)
+            (overlook-agent-diff--follow frame)
+            (should-not (get-buffer-window diff))
+            (overlook-agent-diff-test--edit agent "t2" "/nonexistent/c" "c\n" "d\n")
+            (should-not (get-buffer-window diff))
+            (overlook-agent-diff-show agent)
+            (should (get-buffer-window diff)))
+        (set-window-configuration config)
+        (kill-buffer file)))))
+
 ;;; overlook-agent-diff-test.el ends here

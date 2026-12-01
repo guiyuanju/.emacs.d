@@ -33,7 +33,9 @@
 ;; The diff goes with its agent: it sits in a side window on the right,
 ;; which other buffers do not take, so showing an agent in a main window
 ;; brings its diff back, and showing anything else there, such as a file
-;; opened from the diff, closes it.
+;; opened from the diff, closes it.  A diff closed by hand beside its
+;; agent stays closed, through new edits and visits elsewhere, until
+;; `overlook-agent-diff-show'.
 
 ;;; Code:
 
@@ -70,6 +72,10 @@ the frame or a number of columns or lines, sizes the window."
 
 (defvar-local overlook-agent-diff--agent nil
   "The agent buffer this diff buffer follows.")
+
+(defvar-local overlook-agent-diff--hidden nil
+  "Non-nil when this diff buffer was closed by hand beside its agent.
+It is then not shown again until `overlook-agent-diff-show'.")
 
 (defun overlook-agent-diff--buffer-name (agent)
   "Name of AGENT buffer's diff buffer."
@@ -163,7 +169,8 @@ Return the buffer's position where they start, or nil when nothing was added."
 (defun overlook-agent-diff--reveal (agent buffer start)
   "Show BUFFER beside AGENT with START at its top, without selecting it."
   (let ((window (or (get-buffer-window buffer)
-                    (when (get-buffer-window agent)
+                    (when (and (get-buffer-window agent)
+                               (not (buffer-local-value 'overlook-agent-diff--hidden buffer)))
                       (display-buffer buffer overlook-agent-diff-display-action)))))
     (when (window-live-p window)
       (set-window-point window start)
@@ -197,6 +204,7 @@ at point."
              (user-error "No agent here"))))
   (let ((buffer (get-buffer (overlook-agent-diff--buffer-name agent))))
     (unless buffer (user-error "No edits from %s yet" (buffer-name agent)))
+    (with-current-buffer buffer (setq overlook-agent-diff--hidden nil))
     (display-buffer buffer overlook-agent-diff-display-action)))
 
 (defun overlook-agent-diff--side-windows (frame)
@@ -206,12 +214,39 @@ at point."
                      (buffer-local-value 'overlook-agent-diff--agent (window-buffer window))))
               (window-list frame 'nomini)))
 
+(defun overlook-agent-diff--main-windows (frame)
+  "FRAME's windows other than side windows."
+  (seq-remove (lambda (window) (window-parameter window 'window-side))
+              (window-list frame 'nomini)))
+
+(defun overlook-agent-diff--track (frame)
+  "Remember which diff buffers FRAME's side windows show now."
+  (set-frame-parameter
+   frame 'overlook-agent-diff--windows
+   (mapcar (lambda (window) (cons window (window-buffer window)))
+           (overlook-agent-diff--side-windows frame))))
+
+(defun overlook-agent-diff--note-closed (frame)
+  "Mark the diffs closed by hand on FRAME as hidden.
+For `window-state-change-functions', which run after
+`overlook-agent-diff--follow' has tracked what it closed itself.  A
+diff counts as closed by hand when it is gone from FRAME while its
+agent stays shown, so switching to a tab without the agent does not."
+  (let ((shown (mapcar #'window-buffer (overlook-agent-diff--main-windows frame))))
+    (pcase-dolist (`(,window . ,buffer)
+                   (frame-parameter frame 'overlook-agent-diff--windows))
+      (when (and (buffer-live-p buffer)
+                 (not (and (window-live-p window) (eq (window-buffer window) buffer)))
+                 (not (get-buffer-window buffer frame))
+                 (memq (buffer-local-value 'overlook-agent-diff--agent buffer) shown))
+        (with-current-buffer buffer (setq overlook-agent-diff--hidden t))))
+    (overlook-agent-diff--track frame)))
+
 (defun overlook-agent-diff--follow (frame)
   "Pair FRAME's diff side window with the agent its main windows show.
 For `window-buffer-change-functions'.  Acts only when a main window
-changed buffer, so a diff closed by hand stays closed."
-  (let* ((main (seq-remove (lambda (window) (window-parameter window 'window-side))
-                           (window-list frame 'nomini)))
+changed buffer, and does not bring back a diff closed by hand."
+  (let* ((main (overlook-agent-diff--main-windows frame))
          (changed (seq-remove (lambda (window) (eq (window-old-buffer window) (window-buffer window)))
                               main))
          (agent (seq-find #'overlook-agent-p (mapcar #'window-buffer changed)))
@@ -224,9 +259,12 @@ changed buffer, so a diff closed by hand stays closed."
                       (eq buffer diff)
                     (memq (buffer-local-value 'overlook-agent-diff--agent buffer) shown))
             (ignore-errors (delete-window window)))))
-      (when (and diff (not (get-buffer-window diff frame)))
+      (when (and diff
+                 (not (buffer-local-value 'overlook-agent-diff--hidden diff))
+                 (not (get-buffer-window diff frame)))
         (with-selected-frame frame
-          (display-buffer diff overlook-agent-diff-display-action))))))
+          (display-buffer diff overlook-agent-diff-display-action)))
+      (overlook-agent-diff--track frame))))
 
 ;;;###autoload
 (define-minor-mode overlook-agent-diff-mode
@@ -236,7 +274,8 @@ changed buffer, so a diff closed by hand stays closed."
   (overlook-toggle-hooks
    overlook-agent-diff-mode
    '((overlook-agent-event-functions overlook-agent-diff--event)
-     (window-buffer-change-functions overlook-agent-diff--follow))))
+     (window-buffer-change-functions overlook-agent-diff--follow)
+     (window-state-change-functions overlook-agent-diff--note-closed))))
 
 (provide 'overlook-agent-diff)
 ;;; overlook-agent-diff.el ends here
