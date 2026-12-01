@@ -46,6 +46,21 @@
             (should (string-match-p "^ line 11$" text))))
       (delete-file file))))
 
+(ert-deftest overlook-agent-diff-goes-with-its-agent ()
+  ;; Restarting an agent kills its buffer and starts one under the same name.
+  (let* ((agent (generate-new-buffer "diff-agent"))
+         (name (buffer-name agent))
+         diff)
+    (overlook-agent-diff-test--edit agent "t1" "/nonexistent/a" "a\n" "b\n")
+    (setq diff (overlook-agent-diff--get agent))
+    (should (buffer-live-p diff))
+    (kill-buffer agent)
+    (should-not (buffer-live-p diff))
+    (overlook-agent-diff-test--with-agent restarted
+      (with-current-buffer restarted (rename-buffer name))
+      (should-not (overlook-agent-diff--get restarted))
+      (should-not (get-buffer (overlook-agent-diff--buffer-name restarted))))))
+
 (ert-deftest overlook-agent-diff-falls-back-to-the-snippets ()
   (overlook-agent-diff-test--with-agent agent
     (overlook-agent-diff-test--edit agent "t1" "/nonexistent/file.el" "a\n" "b\n")
