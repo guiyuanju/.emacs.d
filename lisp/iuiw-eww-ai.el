@@ -24,13 +24,28 @@
 (defvar-local iuiw-eww-ai--blocks nil
   "Vector of (END-MARKER . TEXT) for the paragraphs being translated.")
 
+(defun iuiw-eww-ai--decode (html)
+  "Return HTML decoded by the charset it declares, else as UTF-8.
+eww keeps a fetched page's source as the bytes it got and decodes only
+what it renders; raw bytes left in the text make the JSON request fail."
+  (if (multibyte-string-p html)
+      html
+    (let ((coding (with-temp-buffer
+                    (set-buffer-multibyte nil)
+                    (insert html)
+                    (goto-char (point-min))
+                    (when-let* ((charset (eww-detect-charset t)))
+                      (intern (downcase charset))))))
+      (decode-coding-string
+       html (if (and coding (coding-system-p coding)) coding 'utf-8)))))
+
 (defun iuiw-eww-ai--page ()
-  "Return the URL and HTML source of the current eww page."
+  "Return the URL and decoded HTML source of the current eww page."
   (unless (derived-mode-p 'eww-mode) (user-error "Not in an eww page"))
   (let ((url (plist-get eww-data :url))
         (html (plist-get eww-data :source)))
     (unless (and url html) (user-error "This page has no HTML source"))
-    (cons url html)))
+    (cons url (iuiw-eww-ai--decode html))))
 
 (defun iuiw-eww-ai--width ()
   "Return the column to fill inserted text to."
