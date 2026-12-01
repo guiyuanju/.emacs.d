@@ -266,6 +266,8 @@ Agents are listed; usage and repos are not."
   (overlook-test-with-dashboard (mapcar (lambda (i) (list (format "p%02d" i))) (number-sequence 1 60)) "p01"
     (save-window-excursion
       (switch-to-buffer (current-buffer))
+      ;; Fixed width keeps the window from being split side by side.
+      (setq-local window-size-fixed nil)
       (delete-other-windows)
       (let ((one (selected-window))
             (two (split-window-right)))
@@ -282,6 +284,8 @@ Agents are listed; usage and repos are not."
   (overlook-test-with-dashboard (mapcar (lambda (i) (list (format "p%02d" i))) (number-sequence 1 60)) "p01"
     (save-window-excursion
       (switch-to-buffer (current-buffer))
+      ;; Fixed width keeps the window from being split side by side.
+      (setq-local window-size-fixed nil)
       (delete-other-windows)
       (let ((window (selected-window)))
         (goto-char (point-min))
@@ -1994,3 +1998,30 @@ Agents are listed; usage and repos are not."
     (insert "one\ntwo\nthree\n")
     (should (equal (overlook-agent-reference "f.md" 5 9) "f.md:2\n```\ntwo\n```\n"))
     (should (equal (overlook-agent-reference "f.md" 1 9) "f.md:1-2\n```\none\ntwo\n```\n"))))
+
+(ert-deftest overlook-dashboard-keeps-its-width-when-a-main-window-is-quit ()
+  ;; A main window reused by `display-buffer' gets its old width back on
+  ;; quit; with a right side window closed in between, it shrinks.
+  (let ((dashboard (generate-new-buffer "overlook-width-dashboard"))
+        (main-buffer (generate-new-buffer "overlook-width-main"))
+        (other (generate-new-buffer "overlook-width-other"))
+        (right (generate-new-buffer "overlook-width-right"))
+        (config (current-window-configuration)))
+    (unwind-protect
+        (progn
+          (with-current-buffer dashboard (overlook-mode))
+          (delete-other-windows)
+          (switch-to-buffer main-buffer)
+          (let* ((main (selected-window))
+                 (left (display-buffer-in-side-window
+                        dashboard '((side . left) (window-width . 15))))
+                 (width (window-total-width left)))
+            (should (= width 15))
+            (display-buffer-in-side-window right '((side . right) (window-width . 15)))
+            (window--display-buffer other main 'reuse nil)
+            (delete-window (get-buffer-window right))
+            (quit-window nil main)
+            (should (eq (window-buffer main) main-buffer))
+            (should (= (window-total-width left) width))))
+      (set-window-configuration config)
+      (mapc #'kill-buffer (list dashboard main-buffer other right)))))
