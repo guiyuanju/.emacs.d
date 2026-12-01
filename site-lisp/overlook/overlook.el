@@ -181,6 +181,10 @@ Add one with `overlook-add-hint'; the section is left out while empty.")
                                              fringe-indicator-alist)
               left-margin-width 1
               right-margin-width 1
+              ;; Resizing other windows, as `quit-window' restoring a main
+              ;; window's old width, otherwise hands their columns to the
+              ;; dashboard; `preserve-size' does not stop that.
+              window-size-fixed 'width
               mode-line-format '(:eval (overlook--mode-line))
               ;; No fringe arrows; a folded section still ends in an ellipsis.
               magit-section-visibility-indicators '(("…" . t)))
