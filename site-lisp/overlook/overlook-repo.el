@@ -57,7 +57,6 @@
 (require 'overlook-worktree)
 
 (declare-function magit-status-setup-buffer "magit-status")
-(declare-function magit-diff-working-tree "magit-diff")
 (declare-function vc-diff-internal "vc")
 (declare-function vc-responsible-backend "vc")
 (defvar vc-allow-async-diff)
@@ -316,15 +315,13 @@ Does nothing while `overlook-repo-parallel-reads' repos are being read."
 
 (defun overlook-repo-open (dir)
   "Show the diff since the last commit in DIR, or its status when clean.
-A folder inside a repo shows only its own changes.  Uses Magit, or VC
-without it."
+A folder inside a repo shows only its own changes.  The diff is VC's
+`diff-mode' buffer, like a file's and an agent's edits; the status is
+Magit's, or VC's without it."
   (let ((default-directory (or (overlook-repo--top dir) dir))
-        (prefix (overlook-repo--prefix dir))
         (changed (cdr (overlook-repo--status dir))))
-    (cond ((and changed (fboundp 'magit-diff-working-tree))
-           (magit-diff-working-tree "HEAD" nil (and prefix (list prefix))))
+    (cond (changed (overlook-repo--vc-diff (list (or (overlook-repo--prefix dir) "."))))
           ((fboundp 'magit-status-setup-buffer) (magit-status-setup-buffer dir))
-          (changed (vc-root-diff nil))
           (t (vc-dir dir)))))
 
 (defun overlook-repo--new-p (code)
@@ -354,13 +351,10 @@ highlights the code of both sides from the revisions, as Magit does not."
       (overlook-repo--vc-diff (if from (list from path) (list path))))))
 
 (defun overlook-repo-open-folder (dir folder)
-  "Show the diff of FOLDER of repo DIR since the last commit.
-FOLDER is a path below the top of DIR's repo.  Uses Magit, or VC
-without it."
+  "Show the diff of FOLDER of repo DIR since the last commit, in VC.
+FOLDER is a path below the top of DIR's repo."
   (let ((default-directory (or (overlook-repo--top dir) dir)))
-    (if (fboundp 'magit-diff-working-tree)
-        (magit-diff-working-tree "HEAD" nil (list folder))
-      (overlook-repo--vc-diff (list folder)))))
+    (overlook-repo--vc-diff (list folder))))
 
 (defun overlook-repo-file-diff (dir file)
   "Unified diff of FILE of repo DIR since the last commit, as text.
