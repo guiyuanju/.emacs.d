@@ -1119,7 +1119,12 @@
   :ensure nil
   :custom
   ;; File headers as one line, and + and - moved into the fringe.
-  (diff-font-lock-prettify t))
+  (diff-font-lock-prettify t)
+  :config
+  ;; The line's background already tells added from removed, so the
+  ;; fringe markers prettify puts there are drawn empty.
+  (dolist (bitmap '(diff-fringe-add diff-fringe-del diff-fringe-rep))
+    (define-fringe-bitmap bitmap [0] nil nil 'center)))
 
 (use-package iuiw-diff
   :ensure nil
