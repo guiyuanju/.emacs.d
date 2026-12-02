@@ -1,12 +1,14 @@
-;;; iuiw-prog.el --- Language server, indentation and SQL formatting helpers -*- lexical-binding: t; -*-
+;;; iuiw-prog.el --- Language server and SQL formatting helpers -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; basedpyright 用项目 .venv，Java 四格缩进，SQLMesh 项目启用其 LSP，SQL 按需选择 sqlfluff 方言。
+;; basedpyright 用项目 .venv，SQLMesh 项目启用其 LSP，SQL 按需选择 sqlfluff 方言。
 
 ;;; Code:
 
 (require 'project)
 (require 'xref)
+
+(defvar go-ts-mode-indent-offset)
 
 (declare-function eglot--project "eglot")
 (declare-function eglot-find-implementation "eglot")
@@ -55,12 +57,9 @@ jump into each other's files."
                                iuiw-devdocs-mode-docs)))
     (setq-local devdocs-current-docs (cdr entry))))
 
-(defun iuiw-java-indent-setup ()
-  "Use four-space indentation in Java buffers."
-  (setq-local tab-width 4)
-  (when (boundp 'c-basic-offset) (setq-local c-basic-offset 4))
-  (when (boundp 'java-ts-mode-indent-offset)
-    (setq-local java-ts-mode-indent-offset 4)))
+(defun iuiw-go-indent-setup ()
+  "Show tabs as wide as one Go indentation level."
+  (setq-local tab-width go-ts-mode-indent-offset))
 
 (defun iuiw-sqlmesh-project-p ()
   "Return non-nil when point is inside a SQLMesh project."

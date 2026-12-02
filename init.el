@@ -48,7 +48,6 @@
       vc-handled-backends '(Git))
 
 (setq-default indent-tabs-mode nil
-              tab-width 2
               bidi-display-reordering 'left-to-right
               bidi-paragraph-direction 'left-to-right
               cursor-in-non-selected-windows nil)
@@ -1160,8 +1159,28 @@
 
 (use-package iuiw-prog
   :ensure nil
-  :demand t
-  :hook ((java-mode java-ts-mode) . iuiw-java-indent-setup))
+  :demand t)
+
+;; 缩进宽度用各 major mode 自己的 offset 变量；tab-width 保持默认 8，它只管
+;; Tab 字符显示多宽。Go、Makefile 用 Tab 缩进，org 要求 tab-width 为 8。
+;; Python、Rust、Java、Go 等的默认值已与各自的格式化工具一致，这里只改与
+;; prettier（apheleia 存盘时用）不一致的。
+(use-package js
+  :ensure nil
+  :custom
+  (js-indent-level 2))
+
+(use-package css-mode
+  :ensure nil
+  :custom
+  (css-indent-offset 2))
+
+;; gofmt 用 Tab 缩进，一层一个 Tab；offset 和 tab-width 不相等时，每层会插入多个 Tab。
+(use-package go-ts-mode
+  :ensure nil
+  :custom
+  (go-ts-mode-indent-offset 4)
+  :hook (go-ts-mode . iuiw-go-indent-setup))
 
 (use-package iuiw-mybatis
   :ensure nil
