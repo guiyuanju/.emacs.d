@@ -1404,7 +1404,14 @@
   (markdown-wiki-link-search-subdirectories nil)
   (markdown-content-type "text/html")
   ;; highlight.js colours the blocks, so pandoc must not pre-tokenise them.
-  (markdown-command "pandoc --from=gfm --to=html5 --syntax-highlighting=none")
+  ;; pandoc-diagram.lua 是 pandoc-ext/diagram 5aaf35e（v1.2.0 还不支持 d2），
+  ;; 把 ```d2 等代码块转成图；图只在 pandoc 的 mediabag 里，要
+  ;; --embed-resources 内嵌进 HTML。D2_DARK_THEME 让 d2 在 SVG 里写
+  ;; prefers-color-scheme，图跟着浏览器深浅色切换；命令不经 shell，所以用 env。
+  (markdown-command
+   (concat "env D2_DARK_THEME=200 pandoc --from=gfm --to=html5 --syntax-highlighting=none --embed-resources --lua-filter="
+           (shell-quote-argument
+            (expand-file-name "lisp/pandoc-diagram.lua" user-emacs-directory))))
   (markdown-xhtml-header-content iuiw-markdown-preview-head)
   (markdown-xhtml-body-preamble "<article class=\"markdown-body\">")
   (markdown-xhtml-body-epilogue "</article>"))
