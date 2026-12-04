@@ -531,7 +531,7 @@ Prefers its description, as the title of a shell command is the command."
      (setq overlook-agent-shell--reply-over t)
      (overlook-agent-shell--set-brief 'overlook-agent-shell--asking nil)
      (overlook-agent-shell--set-brief 'overlook-agent-shell--questions nil))
-    ('session-title-changed (overlook-agent-changed))
+    ((or 'session-title-changed 'config-option-update) (overlook-agent-changed))
     ;; agent-shell sets the session id after announcing it.
     ('session-selected (run-at-time 0 nil #'overlook-agent-changed)))
   (pcase (map-elt event :event)
@@ -700,8 +700,6 @@ Each image is as `overlook-agent-shell--image' gives it."
        (when-let* (((equal (map-nested-elt update '(content type)) "image"))
                    (image (overlook-agent-shell--image (map-elt update 'content))))
          (overlook-agent-event 'text :text "" :images (list image))))
-      ;; Deferred so agent-shell has recorded the new value first.
-      ("config_option_update" (run-at-time 0 nil #'overlook-agent-changed))
       ("usage_update"
        (overlook-agent-shell--save-plan-usage
         (map-nested-elt update '(_meta _claude/rateLimit unifiedWindows)))
