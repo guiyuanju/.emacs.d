@@ -3,28 +3,17 @@
 ;;; Commentary:
 ;; 一个常驻的 xwidget-webkit 会话浏览 x.com，放在右边的 side window。
 ;; NS 版 xwidget 是 WKWebView，cookie 存在 ~/Library/WebKit/org.gnu.Emacs/，
-;; 登录一次后重启 Emacs 也保持登录。
+;; 登录一次后重启 Emacs 也保持登录。xwidget 的按键和焦点见 iuiw-webapp.el。
 ;;
-;; NS 版 xwidget 的按键（nsxwidget.m）：页面里的 INPUT/TEXTAREA 有焦点时按键
-;; 给 WebKit，否则给 Emacs，网页收不到；C-g 把焦点交还 Emacs。所以：
-;; - 按键由 Emacs 收下，用 JS 直接操作页面，见「Keys」一节。X 自己的快捷键
-;;   只在页面有系统焦点时响应，从 Emacs 选中窗口时没有，派发合成按键不可靠。
-;; - 发推框是 contenteditable，按原规则按键会给 Emacs、点进去也打不了字；
-;;   页面加载后重定义 `xwHasFocus'，把 contenteditable 也算作输入框。
-;; - 在 Emacs 里写的帖子用合成的 paste 事件填进去：页面没有焦点时
-;;   `execCommand' 不生效，X 的编辑器却接受 paste。
-;; - Emacs 收键时中文输入法会把字母吃进拼音，所以选中 X 窗口时切到英文。
-;; - NS 版不能从 Lisp 取消导航，外链只能等页面跳走后退回来，再交给 `browse-url'。
+;; - X 自己的快捷键只在页面有系统焦点时响应，从 Emacs 选中窗口时没有，派发
+;;   合成按键不可靠，所以按键直接操作页面，见「Keys」一节。
+;; - 发推框是 contenteditable；在 Emacs 里写的帖子用合成的 paste 事件填进去：
+;;   页面没有焦点时 `execCommand' 不生效，X 的编辑器却接受 paste。
 ;; - X 的主题存在 night_mode cookie 里，加载时读；改它再刷新就跟上 Emacs。
 
 ;;; Code:
 
-(require 'xwidget)
-(require 'iuiw-layout)
-(require 'seq)
-(require 'url-parse)
-
-(declare-function sis-set-english "sis")
+(require 'iuiw-webapp)
 (declare-function evil-define-key* "evil-core")
 (declare-function evil-insert-state "evil-states")
 (declare-function evil-get-auxiliary-keymap "evil-core")
@@ -64,10 +53,7 @@ main[role=main]{align-items:center!important}"
 
 (defun iuiw-x--session ()
   "The xwidget of the X session."
-  (unless (buffer-live-p iuiw-x--buffer)
-    (user-error "X is not open"))
-  (with-current-buffer iuiw-x--buffer
-    (xwidget-webkit-current-session)))
+  (iuiw-webapp-session iuiw-x--buffer))
 
 (defun iuiw-x--js (script &optional callback)
   "Run SCRIPT in the X page; CALLBACK gets its result."
@@ -83,20 +69,8 @@ X keeps the theme in the night_mode cookie and reads it on load, so a
 change reloads the page, once per tab session in case the cookie does
 not stick."
   (iuiw-x--js
-   (format "(() => {
-  window.xwHasFocus = () => { const e = document.activeElement;
-    return !!e && (e.nodeName == 'INPUT' || e.nodeName == 'TEXTAREA' || e.isContentEditable); };
-  if (!window.iuiwFocusBack) {
-    window.iuiwFocusBack = true;
-    const back = () => setTimeout(() => {
-      if (!xwHasFocus()) window.webkit.messageHandlers.keyDown.postMessage('C-g'); }, 0);
-    document.addEventListener('mouseup', back, true);
-    document.addEventListener('keyup', back, true);
-  }
-  let s = document.getElementById('iuiw-x-style');
-  if (!s) { s = document.createElement('style'); s.id = 'iuiw-x-style';
-            document.head.appendChild(s); }
-  s.textContent = %s;
+   (format "(() => { %s
+  %s
   if (!/(^|; )night_mode=%d(;|$)/.test(document.cookie)
       && sessionStorage.getItem('iuiw-x-theme') != '%d') {
     sessionStorage.setItem('iuiw-x-theme', '%d');
@@ -104,34 +78,16 @@ not stick."
     location.reload();
   }
 })()"
-           (json-encode (concat iuiw-x--css-always "\n"
-                                (if iuiw-x-hide-nav iuiw-x--css-hide-nav "")))
+           iuiw-webapp-focus-js
+           (iuiw-webapp-style-js "iuiw-x-style"
+                                 (concat iuiw-x--css-always "\n"
+                                         (if iuiw-x-hide-nav iuiw-x--css-hide-nav "")))
            (iuiw-x--theme) (iuiw-x--theme) (iuiw-x--theme) (iuiw-x--theme))))
 
-(defun iuiw-x--x-url-p (url)
-  "Non-nil when URL belongs in the X session."
-  (let ((host (url-host (url-generic-parse-url url))))
-    (or (null host) (string-empty-p host) (string-match-p iuiw-x-hosts host))))
-
-(defun iuiw-x--open-elsewhere (url)
-  "Show URL through `browse-url' in the main area."
-  (with-selected-window (or (iuiw-layout-main-window) (selected-window))
-    (browse-url url)))
-
+;; 链接打开的 x.com 页面也在会话里。
 (defun iuiw-x--callback (xwidget event)
-  "`xwidget-webkit-callback', then keep the session on X.
-Set up each loaded page; send pages off X to `browse-url' and go back."
-  (xwidget-webkit-callback xwidget event)
-  (when (eq event 'load-changed)
-    (pcase (nth 3 last-input-event)
-      ("load-committed"
-       (let ((url (xwidget-webkit-uri xwidget)))
-         (unless (or (null url) (string-prefix-p "about:" url) (iuiw-x--x-url-p url))
-           (xwidget-webkit-goto-history xwidget -1)
-           (iuiw-x--open-elsewhere url))))
-      ("load-finished"
-       (when (iuiw-x--x-url-p (or (xwidget-webkit-uri xwidget) ""))
-         (iuiw-x--setup-page))))))
+  "Keep the X session on X and set up each page.  An xwidget callback."
+  (iuiw-webapp-callback xwidget event iuiw-x-hosts #'iuiw-x--setup-page))
 
 (defun iuiw-x-sync-theme (&rest _)
   "Match X's theme to the Emacs background.  For `enable-theme-functions'."
@@ -150,46 +106,20 @@ Set up each loaded page; send pages off X to `browse-url' and go back."
 ;; 所以这里直接操作页面：自己移动选中的帖子，点帖子里的按钮和导航链接。
 ;; 左栏隐藏时链接仍在 DOM 里，click() 照样触发 X 的路由。
 
-;; 选中的帖子放得下就居中，前后的帖子都露出一些，X 也会自动播放它的视频
-;; （X 播放视口中部的视频）；放不下就从顶栏下开始，正文显示得最多。
 (defconst iuiw-x--page-lib
-  "const xPosts = () => [...document.querySelectorAll('[data-testid=primaryColumn] article')];
-const xHeader = () => { const h = document.querySelector('[data-testid=primaryColumn] > div > div');
-  return h && getComputedStyle(h).position == 'sticky' ? h.getBoundingClientRect().bottom : 0; };
-const xPending = () => window.iuiwTarget != null ? window.iuiwTarget - scrollY : 0;
-const xRect = (e) => { const r = e.getBoundingClientRect(), o = xPending();
-  return {top: r.top - o, bottom: r.bottom - o, height: r.height}; };
-const xVisible = (p) => { const r = xRect(p);
-  return r.bottom > xHeader() + 40 && r.top < window.innerHeight; };
-const xFocused = () => { const a = document.querySelector('[data-testid=primaryColumn] article.iuiw-current');
-  return a && xVisible(a) ? a : null; };
-const xCurrent = () => xFocused() || xPosts().find(xVisible);
-const xMark = (p) => { document.querySelectorAll('article.iuiw-current')
-    .forEach(a => a.classList.remove('iuiw-current'));
-  p.classList.add('iuiw-current'); p.focus({preventScroll: true}); };
-const xLine = (pageY) => { const col = document.querySelector('[data-testid=primaryColumn]').getBoundingClientRect();
-  document.querySelectorAll('.iuiw-line').forEach(e => e.remove());
-  const d = document.createElement('div'); d.className = 'iuiw-line';
-  d.style.cssText = 'position:absolute;height:2px;background:#1d9bf0;z-index:9999;pointer-events:none;'
-    + 'transition:opacity .8s ease .8s;left:' + (col.left + scrollX) + 'px;width:' + col.width
-    + 'px;top:' + pageY + 'px';
-  document.body.appendChild(d);
-  requestAnimationFrame(() => requestAnimationFrame(() => { d.style.opacity = '0'; }));
-  setTimeout(() => d.remove(), 2000); };
-const xScroll = (d, markY) => { const base = window.iuiwTarget ?? scrollY;
-  if (markY != null) xLine(base + markY);
-  window.iuiwTarget = Math.max(0, base + d);
-  clearTimeout(window.iuiwTargetTimer);
-  window.iuiwTargetTimer = setTimeout(() => { window.iuiwTarget = null; }, 700);
-  window.scrollTo({top: window.iuiwTarget, behavior: 'smooth'}); };
-const xSelect = (p) => { if (!p) return; xMark(p);
-  const r = xRect(p), top = xHeader(), room = innerHeight - top;
-  xScroll(r.top - top - (r.height < room ? Math.round((room - r.height) / 2) : 0)); };
-const xClick = (sel, root) => { const e = (root || document).querySelector(sel);
-  if (e) e.click(); return !!e; };
+  (concat
+   "const W = {
+  posts: () => [...document.querySelectorAll('[data-testid=primaryColumn] article')],
+  header: () => { const h = document.querySelector('[data-testid=primaryColumn] > div > div');
+    return h && getComputedStyle(h).position == 'sticky' ? h.getBoundingClientRect().bottom : 0; },
+  key: (p) => p.querySelector('a[href*=\"/status/\"] time')?.closest('a').getAttribute('href'),
+  column: () => document.querySelector('[data-testid=primaryColumn]'),
+  color: '#1d9bf0'};
 const xBox = () => { const bs = [...document.querySelectorAll(
     '[data-testid^=tweetTextarea_][contenteditable=true]')];
-  return bs.filter(b => b.closest('#layers')).pop() || bs.pop(); };"
+  return bs.filter(b => b.closest('#layers')).pop() || bs.pop(); };
+"
+   iuiw-webapp-nav-js)
   "JS helpers prepended to each key's script.")
 
 (defun iuiw-x--run (body)
@@ -208,137 +138,53 @@ const xBox = () => { const bs = [...document.querySelectorAll(
 While the post runs past the bottom of the window, scroll a quarter of
 the window, marking where the bottom edge was; once its end shows, jump
 to the next post, as a reply."
-  "const ps = xPosts(), c = xCurrent(); if (!c) return;
-   const r = xRect(c);
-   if (r.bottom > innerHeight + 2) {
-     xMark(c);
-     xScroll(Math.min(Math.round(innerHeight / 4), r.bottom - innerHeight + 12), innerHeight);
-   } else xSelect(ps[ps.indexOf(c) + 1]);")
+  iuiw-webapp-next-js)
 
 (iuiw-x--defkey previous "Scroll back through the current post, then select the previous one.
 A previous post taller than the window shows its end, to read on upward."
-  "const ps = xPosts(), c = xCurrent(), top = xHeader(); if (!c) return;
-   const r = xRect(c);
-   if (r.top < top - 2) {
-     xMark(c);
-     xScroll(-Math.min(Math.round(innerHeight / 4), top - r.top), top);
-     return;
-   }
-   const p = ps[ps.indexOf(c) - 1]; if (!p) return;
-   const pr = xRect(p);
-   if (pr.height > innerHeight - top) { xMark(p); xScroll(pr.bottom - innerHeight + 12); }
-   else xSelect(p);")
-
-(defun iuiw-x--js-sync (script)
-  "Run SCRIPT in the X page and return its result, waiting up to 2 s."
-  (let ((result 'pending)
-        (start (float-time)))
-    (iuiw-x--js script (lambda (value) (setq result value)))
-    (while (and (eq result 'pending) (< (- (float-time) start) 2))
-      (sit-for 0.02))
-    (unless (eq result 'pending) result)))
-
-;;; Link hints
-
-(defconst iuiw-x--hint-chars "asdfghjklqwertyuiopzxcvbnm"
-  "Characters hint labels are made of, easiest first.")
-
-(defun iuiw-x--hint-js (body)
-  "JS running BODY with `h', the hint state, in scope."
-  (format "(() => { const h = window.iuiwHints || {}; %s })()" body))
+  iuiw-webapp-previous-js)
 
 (defun iuiw-x-hint ()
   "Label everything clickable on screen with letters; type one to click it.
 Text boxes get focus instead.  ESC or C-g cancels."
   (interactive)
-  (let ((labels (iuiw-x--js-sync
-                 (format "(() => {
-  document.querySelectorAll('.iuiw-hint').forEach(e => e.remove());
-  const chars = %s, seen = new Set(), els = [];
-  for (const e of document.querySelectorAll(
-      'a[href], button, [role=button], [role=link], [role=tab], [role=menuitem], input, textarea, [contenteditable=true]')) {
-    const r = e.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)),
-                                          Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
-    if (!top || !(e.contains(top) || top.contains(e))) continue;
-    if (seen.has(e)) continue;
-    seen.add(e); els.push(e);
-  }
-  const n = els.length, len = n <= chars.length ? 1 : 2;
-  const label = (i) => len == 1 ? chars[i]
-    : chars[Math.floor(i / chars.length)] + chars[i %% chars.length];
-  const map = {};
-  els.forEach((e, i) => {
-    const l = label(i), r = e.getBoundingClientRect(), d = document.createElement('div');
-    d.className = 'iuiw-hint'; d.textContent = l;
-    d.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;'
-      + 'font:bold 12px/1.2 monospace;padding:1px 3px;border-radius:3px;'
-      + 'background:#ffd400;color:#000;box-shadow:0 1px 3px rgba(0,0,0,.5);'
-      + 'left:' + Math.max(0, r.left) + 'px;top:' + Math.max(0, r.top) + 'px';
-    document.body.appendChild(d); map[l] = e;
-  });
-  window.iuiwHints = map;
-  return JSON.stringify(Object.keys(map));
-})()" (json-encode iuiw-x--hint-chars))))
-        (typed ""))
-    (setq labels (and labels (json-read-from-string labels)))
-    (unwind-protect
-        (progn
-          (when (seq-empty-p labels) (user-error "Nothing to click"))
-          (while (let ((matches (seq-filter (lambda (l) (string-prefix-p typed l)) labels)))
-                   (cond
-                    ((member typed (append labels nil))
-                     (iuiw-x--js (iuiw-x--hint-js (format "const e = h[%s];
-  if (e) { if (e.matches('input, textarea, [contenteditable=true]')) e.focus(); else e.click(); }"
-                                                          (json-encode typed))))
-                     nil)
-                    ((null matches) (user-error "No hint %s" typed))
-                    (t
-                     (iuiw-x--js (iuiw-x--hint-js (format "
-  document.querySelectorAll('.iuiw-hint').forEach(d =>
-    d.style.opacity = d.textContent.startsWith(%s) ? '1' : '0.2');" (json-encode typed))))
-                     (let ((key (read-key (format "Hint: %s" typed))))
-                       (unless (and (characterp key) (/= key ?\e)) (keyboard-quit))
-                       (setq typed (concat typed (string key))))
-                     t)))))
-      (iuiw-x--js "document.querySelectorAll('.iuiw-hint').forEach(e => e.remove()); window.iuiwHints = null;"))))
+  (iuiw-webapp-hint (iuiw-x--session)))
 
 (iuiw-x--defkey like "Like or unlike the selected post."
-  "xClick('[data-testid=like],[data-testid=unlike]', xCurrent());")
+  "wClick('[data-testid=like],[data-testid=unlike]', wCurrent());")
 (iuiw-x--defkey reply "Reply to the selected post; c writes the reply in Emacs."
-  "xClick('[data-testid=reply]', xCurrent());")
+  "wClick('[data-testid=reply]', wCurrent());")
 (iuiw-x--defkey repost "Repost or quote the selected post; X asks which."
-  "xClick('[data-testid=retweet],[data-testid=unretweet]', xCurrent());")
+  "wClick('[data-testid=retweet],[data-testid=unretweet]', wCurrent());")
 (iuiw-x--defkey bookmark "Bookmark the selected post, or remove the bookmark."
-  "xClick('[data-testid=bookmark],[data-testid=removeBookmark]', xCurrent());")
+  "wClick('[data-testid=bookmark],[data-testid=removeBookmark]', wCurrent());")
 (iuiw-x--defkey open "Open the selected post, else the topmost one on screen.
 Click its timestamp link; ads have none, so click the post itself."
-  "const p = xCurrent(); if (!p) return;
+  "const p = wCurrent(); if (!p) return;
    const t = p.querySelector('a[href*=\"/status/\"] time');
    (t ? t.closest('a') : p).click();")
 (iuiw-x--defkey photo "Open the selected post's first photo or video."
-  "xClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', xCurrent());")
+  "wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
 (iuiw-x--defkey more "Show more: the selected post's full text, else the first on screen.
 That is a post's \"Show more\" or a page's \"Show more replies\"."
   "const shown = (e) => { const r = e.getBoundingClientRect();
-     return r.height > 0 && r.bottom > xHeader() && r.top < window.innerHeight; };
-   const own = xCurrent()?.querySelector('[data-testid=tweet-text-show-more-link]');
+     return r.height > 0 && r.bottom > wHeader() && r.top < window.innerHeight; };
+   const own = wCurrent()?.querySelector('[data-testid=tweet-text-show-more-link]');
    const any = [...document.querySelectorAll('[data-testid=tweet-text-show-more-link], [role=button]')]
      .filter(shown).find(e => e.matches('[data-testid=tweet-text-show-more-link]')
                               || /^(显示更多|Show more|Show additional)/.test(e.innerText.trim()));
    (own || any)?.click();")
 (iuiw-x--defkey new-post "Write a new post in X's own box."
-  "xClick('[data-testid=SideNav_NewTweet_Button]');")
+  "wClick('[data-testid=SideNav_NewTweet_Button]');")
 (iuiw-x--defkey load-new "Go to the top and load new posts."
-  "window.scrollTo(0, 0); xClick('[data-testid=AppTabBar_Home_Link]');")
+  "window.scrollTo(0, 0); wClick('[data-testid=AppTabBar_Home_Link]');")
 
 (defmacro iuiw-x--defplace (name desc selector path)
   "Define iuiw-x-goto-NAME going to DESC.
 Click the link matching SELECTOR when present, else load PATH."
   `(iuiw-x--defkey ,(intern (format "goto-%s" name)) ,(format "Go to X: %s." desc)
      ,(format "if (!%s) location.assign(%s);"
-              (if selector (format "xClick(%s)" (json-encode selector)) "false")
+              (if selector (format "wClick(%s)" (json-encode selector)) "false")
               (json-encode (or path "/home")))))
 
 (iuiw-x--defplace home "home timeline" "[data-testid=AppTabBar_Home_Link]" "/home")
@@ -368,7 +214,7 @@ Click the link matching SELECTOR when present, else load PATH."
   (interactive)
   (iuiw-x--js
    (format "(() => { %s
-  const t = xCurrent()?.querySelector('a[href*=\"/status/\"] time');
+  const t = wCurrent()?.querySelector('a[href*=\"/status/\"] time');
   return t ? t.closest('a').href : location.href; })()" iuiw-x--page-lib)
    (lambda (url)
      (kill-new url)
@@ -479,7 +325,7 @@ which `execCommand' needs."
   box.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
   if (%s) setTimeout(() => {
     const root = box.closest('#layers') || document;
-    xClick('[data-testid=tweetButton],[data-testid=tweetButtonInline]', root);
+    wClick('[data-testid=tweetButton],[data-testid=tweetButtonInline]', root);
   }, 500);
   return 'ok'; })()"
              iuiw-x--page-lib (json-encode text) (if post "true" "false"))
@@ -509,49 +355,22 @@ which `execCommand' needs."
 
 ;;; Session and window
 
-(defun iuiw-x--create ()
-  "Create the X session buffer and return it.
-Leave `xwidget-webkit-last-session-buffer' as it was, so links other
-code opens in xwidget do not navigate the X session away."
-  (let* ((last xwidget-webkit-last-session-buffer)
-         (buffer (xwidget-webkit--create-new-session-buffer
-                  iuiw-x-url #'iuiw-x--callback)))
-    (with-current-buffer buffer
-      (iuiw-x-mode 1)
-      (xwidget-webkit-goto-uri (xwidget-webkit-current-session) iuiw-x-url))
-    (setq xwidget-webkit-last-session-buffer last)
-    buffer))
-
 (defun iuiw-x--show ()
   "Show the X session in the right side window and select it."
   (unless (buffer-live-p iuiw-x--buffer)
-    (setq iuiw-x--buffer (iuiw-x--create)))
-  (select-window (or (get-buffer-window iuiw-x--buffer)
-                     (display-buffer iuiw-x--buffer iuiw-layout-right-action))))
+    (setq iuiw-x--buffer (iuiw-webapp-create iuiw-x-url #'iuiw-x--callback #'iuiw-x-mode)))
+  (iuiw-webapp-show iuiw-x--buffer))
 
 (defun iuiw-x ()
   "Show X in the right side window and select it.
 In that window, hide it."
   (interactive)
-  (let ((window (and (buffer-live-p iuiw-x--buffer)
-                     (get-buffer-window iuiw-x--buffer))))
-    (if (eq window (selected-window))
-        (delete-window window)
-      (iuiw-x--show))))
+  (iuiw-webapp-toggle iuiw-x--buffer #'iuiw-x--show))
 
 (defun iuiw-x-browse-url (url &rest _)
   "Open URL in the X session.  For `browse-url-handlers'."
   (iuiw-x--show)
   (xwidget-webkit-goto-uri (iuiw-x--session) url))
-
-(defun iuiw-x-english-input (frame)
-  "Switch to the English input source when X's window gets selected.
-For `window-selection-change-functions': Emacs reads X's keys itself,
-and a Chinese input method would turn them into pinyin."
-  (when (and (fboundp 'sis-set-english)
-             (buffer-live-p iuiw-x--buffer)
-             (eq (window-buffer (frame-selected-window frame)) iuiw-x--buffer))
-    (sis-set-english)))
 
 (provide 'iuiw-x)
 ;;; iuiw-x.el ends here
