@@ -272,11 +272,25 @@
     "a" #'iuiw-eww-ai-summarize
     "t" #'iuiw-eww-ai-translate))
 
+;; xwidget.el 加载时把 `xwidget-webkit-adjust-size-in-frame' 放进
+;; window-size-change-functions，实测启动后不在里面，页面停在旧尺寸，窗口
+;; 缩小后只看得到左边一截；换 buffer 显示时也要跟上窗口。
+(with-eval-after-load 'xwidget
+  (add-hook 'window-size-change-functions #'xwidget-webkit-adjust-size-in-frame)
+  (add-hook 'window-buffer-change-functions #'xwidget-webkit-adjust-size-in-frame))
+
+(defun iuiw-xwwp-evil-keys (&optional mode _keymaps)
+  "Bind f to `xwwp-follow-link' in xwidget, once evil-collection set up MODE.
+evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
+  (when (memq mode '(nil xwidget))
+    (evil-define-key* 'normal xwidget-webkit-mode-map
+      "f" #'xwwp-follow-link)))
+
 (use-package xwwp
   :after xwidget
   :config
-  (evil-define-key* 'normal xwidget-webkit-mode-map
-    "f" #'xwwp-follow-link))
+  (iuiw-xwwp-evil-keys)
+  (add-hook 'evil-collection-setup-hook #'iuiw-xwwp-evil-keys))
 
 (use-package iuiw-webkit-furigana
   :ensure nil
