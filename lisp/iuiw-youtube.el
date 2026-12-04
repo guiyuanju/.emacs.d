@@ -31,7 +31,7 @@
   :type 'string)
 
 (defcustom iuiw-youtube-hosts
-  (rx (or bos ".") (or "youtube.com" "youtu.be" "ytimg.com" "accounts.google.com") eos)
+  (rx (or bos ".") (or "youtube.com" "youtu.be" "ytimg.com") eos)
   "Regexp matching hosts that stay in the YouTube session."
   :type 'regexp)
 
