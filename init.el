@@ -887,6 +887,9 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 每台 Mac 第一次启动时把「Hide Emacs」挪离 ⌘H，见函数注释。
   (when (featurep 'ns) (iuiw-layout-free-cmd-h))
   (iuiw-layout-auto-hide-bottom-mode 1)
+  ;; C-w m / SPC w m：当前窗口独占 frame，再按一次恢复。
+  (with-eval-after-load 'evil
+    (keymap-set evil-window-map "m" #'iuiw-layout-maximize-toggle))
   (add-to-list 'display-buffer-alist
                '(iuiw-layout-file-from-side-p iuiw-layout-display-in-main))
   ;; diff 都进右侧那个窗口，宽度一致：agent 的、看板上 RET 打开的（VC、Magit）。

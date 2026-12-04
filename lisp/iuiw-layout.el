@@ -144,6 +144,35 @@ for the minibuffer, used from the popup."
       (add-hook 'window-selection-change-functions #'iuiw-layout--hide-bottom)
     (remove-hook 'window-selection-change-functions #'iuiw-layout--hide-bottom)))
 
+;;; Maximizing
+
+(defun iuiw-layout-maximize-toggle ()
+  "Show the selected window's buffer alone; again, bring the layout back.
+Works from side windows too, which `delete-other-windows' refuses: the
+buffer moves into a main window and every other window goes."
+  (interactive)
+  (if-let* ((saved (frame-parameter nil 'iuiw-layout-maximized)))
+      (progn
+        (set-frame-parameter nil 'iuiw-layout-maximized nil)
+        (set-window-configuration saved))
+    (when (one-window-p 'nomini)
+      (user-error "Already the only window"))
+    (let ((config (current-window-configuration))
+          (buffer (current-buffer))
+          (point (point))
+          (start (window-start)))
+      (select-window (or (seq-find (lambda (window)
+                                     (not (window-parameter window 'window-side)))
+                                   (window-list nil 'nomini))
+                         (selected-window)))
+      (let ((ignore-window-parameters t))
+        (delete-other-windows))
+      (set-window-dedicated-p nil nil)
+      (switch-to-buffer buffer nil t)
+      (set-window-start nil start)
+      (goto-char point)
+      (set-frame-parameter nil 'iuiw-layout-maximized config))))
+
 (defun iuiw-layout-file-from-side-p (buffer _action)
   "Non-nil when file BUFFER is being shown from a side window.
 A `display-buffer-alist' condition."
