@@ -1,0 +1,119 @@
+// Live markdown preview page for `iuiw-markdown-live-preview'.
+// Emacs only sends the buffer's raw text over impatient-mode's long poll;
+// markdown, highlighting and d2 diagrams all render here.
+
+import markdownit from "https://esm.sh/markdown-it@14";
+import taskLists from "https://esm.sh/markdown-it-task-lists@2";
+import footnote from "https://esm.sh/markdown-it-footnote@4";
+import hljs from "https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11/es/highlight.min.js";
+
+const { buffer } = JSON.parse(document.getElementById("config").textContent);
+const article = document.querySelector("article");
+const banner = document.getElementById("banner");
+
+const md = markdownit({
+  html: true,
+  linkify: true,
+  highlight(code, lang) {
+    if (lang && hljs.getLanguage(lang)) {
+      try {
+        return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+      } catch (_) {}
+    }
+    return "";
+  },
+})
+  .use(taskLists, { label: true })
+  .use(footnote);
+
+const fence = md.renderer.rules.fence;
+md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+  const token = tokens[idx];
+  if (token.info.trim() === "d2") {
+    return `<div class="d2-block" data-src="${md.utils.escapeHtml(token.content)}"></div>\n`;
+  }
+  return fence(tokens, idx, options, env, self);
+};
+
+// The WASM engine is several MB, so only documents with diagrams load it.
+let d2Instance;
+const d2 = () =>
+  (d2Instance ??= import("https://esm.sh/@d2lang/d2").then((m) => new m.D2()));
+
+// Keyed by source so unchanged diagrams never re-render while typing elsewhere.
+const svgCache = new Map();
+// Last good diagram per position, shown while an edited block is re-rendering
+// or does not parse yet, so the page height does not jump.
+let lastShown = [];
+
+function fill(el, i) {
+  const hit = svgCache.get(el.dataset.src);
+  if (hit?.svg) lastShown[i] = hit.svg;
+  const svg = hit?.svg ?? lastShown[i];
+  el.innerHTML = svg ?? "";
+  if (hit?.error) {
+    const pre = document.createElement("pre");
+    pre.className = "d2-error";
+    pre.textContent = hit.error;
+    el.append(pre);
+  }
+}
+
+let d2Timer;
+function renderDiagrams() {
+  const blocks = [...article.querySelectorAll(".d2-block")];
+  blocks.forEach(fill);
+  if (blocks.every((el) => svgCache.has(el.dataset.src))) return;
+  clearTimeout(d2Timer);
+  d2Timer = setTimeout(async () => {
+    const engine = await d2();
+    for (const el of article.querySelectorAll(".d2-block")) {
+      const src = el.dataset.src;
+      if (svgCache.has(src)) continue;
+      try {
+        svgCache.set(src, { svg: await engine.renderSVG(src, { darkThemeID: 200 }) });
+      } catch (e) {
+        svgCache.set(src, { error: String(e?.message ?? e) });
+      }
+    }
+    if (svgCache.size > 200) {
+      const live = new Set(
+        [...article.querySelectorAll(".d2-block")].map((el) => el.dataset.src),
+      );
+      for (const key of svgCache.keys()) if (!live.has(key)) svgCache.delete(key);
+    }
+    article.querySelectorAll(".d2-block").forEach(fill);
+  }, 300);
+}
+
+function render(text) {
+  // denote 的 YAML front matter 不是正文。
+  text = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  article.innerHTML = md.render(text);
+  renderDiagrams();
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// impatient-mode holds the request until the buffer's state differs from id.
+let id = "-1";
+for (;;) {
+  try {
+    const res = await fetch(`/imp/buffer/${encodeURIComponent(buffer)}?id=${id}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      banner.textContent = `${buffer} 的预览已关闭（impatient-mode 未开或 buffer 已关）。`;
+      banner.hidden = false;
+      await sleep(3000);
+      continue;
+    }
+    banner.hidden = true;
+    id = res.headers.get("X-Imp-Count");
+    render(await res.text());
+  } catch (_) {
+    banner.textContent = "连不上 Emacs，重试中…";
+    banner.hidden = false;
+    await sleep(3000);
+  }
+}

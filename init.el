@@ -1387,6 +1387,15 @@
 (use-package iuiw-markdown
   :ensure nil)
 
+;; iuiw-markdown-live-preview 的服务端：把 buffer 原文长轮询推给浏览器。
+(use-package impatient-mode
+  :commands impatient-mode
+  :custom
+  ;; simple-httpd 默认监听所有网卡，会把开着预览的 buffer 和它们目录里的
+  ;; 文件暴露给局域网。
+  (httpd-host "127.0.0.1")
+  (httpd-serve-files nil))
+
 ;; 博客生成器在博客仓库里，不在本仓库。
 (use-package blog
   :ensure nil
@@ -1396,6 +1405,9 @@
 (use-package markdown-mode
   :mode "\\.md\\'"
   :hook (markdown-mode . markdown-display-inline-images)
+  ;; 原来的 l 是在 eww 里实时预览，eww 跑不了 JS，渲染不了样式和 d2 图。
+  :bind (:map markdown-mode-command-map
+         ("l" . iuiw-markdown-live-preview))
   :custom
   (markdown-max-image-size '(800 . 800))
   (markdown-fontify-code-blocks-natively t)
