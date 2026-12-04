@@ -65,6 +65,58 @@ Fset_user_agent (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
   return env->make_integer (env, count);
 }
 
+static WKWebView *
+webview_at (NSWindow *window, NSPoint point)
+{
+  NSView *hit = [window.contentView hitTest:point];
+  for (; hit; hit = hit.superview)
+    if ([hit isKindOfClass:[WKWebView class]])
+      return (WKWebView *) hit;
+  return nil;
+}
+
+static double
+number (emacs_env *env, emacs_value value)
+{
+  if (env->eq (env, env->type_of (env, value), env->intern (env, "integer")))
+    return (double) env->extract_integer (env, value);
+  return env->extract_float (env, value);
+}
+
+/* A click a page can't tell from the mouse's (isTrusted), for pages that
+   ignore element.click(), as YouTube's skip button.  Given straight to
+   the webview: through the window, a click on an inactive Emacs only
+   activates it.  Does not move the pointer.  */
+static emacs_value
+Fclick (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+{
+  double x = number (env, args[0]), y = number (env, args[1]);
+  if (env->non_local_exit_check (env) != emacs_funcall_exit_return)
+    return env->intern (env, "nil");
+  for (NSWindow *window in [NSApp windows])
+    {
+      if (!window.visible || !window.contentView)
+        continue;
+      NSPoint point = NSMakePoint (x, window.contentView.frame.size.height - y);
+      WKWebView *view = webview_at (window, point);
+      if (!view)
+        continue;
+      NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+      NSEvent *down = [NSEvent
+        mouseEventWithType:NSEventTypeLeftMouseDown location:point modifierFlags:0
+                 timestamp:now windowNumber:window.windowNumber context:nil
+               eventNumber:0 clickCount:1 pressure:1];
+      NSEvent *up = [NSEvent
+        mouseEventWithType:NSEventTypeLeftMouseUp location:point modifierFlags:0
+                 timestamp:now windowNumber:window.windowNumber context:nil
+               eventNumber:0 clickCount:1 pressure:0];
+      [view mouseDown:down];
+      [view mouseUp:up];
+      return env->intern (env, "t");
+    }
+  return env->intern (env, "nil");
+}
+
 int
 emacs_module_init (struct emacs_runtime *runtime)
 {
@@ -80,6 +132,13 @@ emacs_module_init (struct emacs_runtime *runtime)
      "returns how many shown ones it set.\n\n(fn UA)", NULL);
   emacs_value args[] = { env->intern (env, "iuiw-webkit-set-user-agent"), fn };
   env->funcall (env, env->intern (env, "defalias"), 2, args);
+  emacs_value click = env->make_function
+    (env, 2, 2, Fclick,
+     "Click the webview at X, Y, pixels from the frame's top left.\n"
+     "The page sees a real click.  Returns nil when no webview is there.\n\n"
+     "(fn X Y)", NULL);
+  emacs_value click_args[] = { env->intern (env, "iuiw-webkit-click"), click };
+  env->funcall (env, env->intern (env, "defalias"), 2, click_args);
   emacs_value feature = env->intern (env, "iuiw-webkit-ua");
   env->funcall (env, env->intern (env, "provide"), 1, &feature);
   return 0;
