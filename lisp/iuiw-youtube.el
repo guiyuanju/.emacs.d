@@ -9,7 +9,8 @@
 ;;   先跳到 /supported_browsers；点「以后再提醒我」记一个 cookie 就能正常用，
 ;;   加载时自动点。Google 也拒绝这个 UA 登录。
 ;; - 主题在 PREF cookie 的 f6 位里：0x400 深色、0x80000 浅色，加载时读。
-;; - 视频广告：播放器带 ad-showing 时静音、16 倍速，「跳过」按钮出现就点。不能
+;; - 视频广告：播放器带 ad-showing 时静音、16 倍速，等它自己播完。「跳过」按钮
+;;   不认 JS 的 click()（isTrusted），不去点。不能
 ;;   把 currentTime 设到结尾：视频 ended 了 YouTube 却不切下一段，停在广告上。
 ;;   一段播完后下一段（连播的广告或正片）是暂停的，要 play()。广告和正片是同
 ;;   一个 <video>，结束后把静音和倍速还原。
@@ -82,8 +83,6 @@ stick."
         window.iuiwAdMuted = v.muted; window.iuiwAdRate = v.playbackRate; }
       v.muted = true;
       v.playbackRate = 16;
-      const skip = p.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
-      if (skip && skip.style.display != 'none') skip.click();
       if (v.paused) v.play().catch(() => {});
     } else if (window.iuiwAdMuted != null) {
       v.muted = window.iuiwAdMuted; v.playbackRate = window.iuiwAdRate || 1;
