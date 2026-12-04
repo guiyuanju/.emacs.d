@@ -165,6 +165,14 @@ Click its timestamp link; ads have none, so click the post itself."
    (t ? t.closest('a') : p).click();")
 (iuiw-x--defkey photo "Open the selected post's first photo or video."
   "wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
+(iuiw-x--defkey photo-next "Show the next photo; on a post, open its first photo.
+In the photo viewer, go to the next photo."
+  "const s = document.querySelector('[aria-label=下一张幻灯片], [aria-label=\"Next slide\"]');
+   if (s) s.click();
+   else if (!/\\/photo\\//.test(location.pathname))
+     wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
+(iuiw-x--defkey photo-previous "In the photo viewer, show the previous photo."
+  "wClick('[aria-label=上一张幻灯片], [aria-label=\"Previous slide\"]');")
 (iuiw-x--defkey more "Show more: the selected post's full text, else the first on screen.
 That is a post's \"Show more\" or a page's \"Show more replies\"."
   "const shown = (e) => { const r = e.getBoundingClientRect();
@@ -240,8 +248,11 @@ Click the link matching SELECTOR when present, else load PATH."
   (evil-define-key* 'normal iuiw-x-mode-map
     "j" #'iuiw-x-next
     "k" #'iuiw-x-previous
-    "h" #'xwidget-webkit-back
-    "l" #'xwidget-webkit-forward
+    ;; h/l 翻图片，和 Instagram 一致；H/L 是网页的后退前进。
+    "h" #'iuiw-x-photo-previous
+    "l" #'iuiw-x-photo-next
+    "H" #'xwidget-webkit-back
+    "L" #'xwidget-webkit-forward
     "F" #'iuiw-x-like
     "f" #'iuiw-x-hint
     "r" #'iuiw-x-reply
