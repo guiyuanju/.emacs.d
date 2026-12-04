@@ -41,8 +41,10 @@
 ;;; Page
 
 (defconst iuiw-instagram--css
-  "article.iuiw-current{box-shadow:0 0 0 2px #d62976}"
-  "CSS always applied: a ring around the selected post.")
+  "article.iuiw-current{box-shadow:0 0 0 2px #d62976}
+main article:not(:has(time)){display:none!important}"
+  "CSS always applied: a ring around the selected post, and no ads.
+Ads, labeled 赞助内容 or Sponsored, are the posts with no timestamp.")
 
 (defun iuiw-instagram--session ()
   "The xwidget of the Instagram session."
