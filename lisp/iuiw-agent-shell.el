@@ -171,6 +171,37 @@ so copy it to `face' for the agent name to stand out over dimmed fields."
 (advice-add 'agent-shell--mcp-servers :filter-return
             #'iuiw-agent-shell--add-apple-mcp)
 
+(declare-function agent-shell-ui--block-range "agent-shell-ui")
+(declare-function evil-ret "evil-commands")
+
+(defun iuiw-agent-shell--fragment-at-point ()
+  "Return the start of the fragment whose title or body holds point, or nil.
+Unlike `agent-shell-ui-toggle-fragment', never reach for the next
+fragment when point is on plain output."
+  (if (get-text-property (point) 'agent-shell-ui-state)
+      (point)
+    (let ((pos (point)))
+      (save-excursion
+        (when-let* ((match (text-property-search-backward
+                            'agent-shell-ui-state nil
+                            (lambda (_ state) (and state t)) t))
+                    (start (prop-match-beginning match))
+                    (block (agent-shell-ui--block-range :position start))
+                    ((<= (map-elt block :start) pos (map-elt block :end))))
+          start)))))
+
+(defun iuiw-agent-shell-ret ()
+  "Fold the fragment at point in the output; elsewhere act like RET normally does.
+agent-shell only puts its fold keymap on the arrow and the labels, so
+in normal state RET on a tool call's description or an unfolded body
+fell through to evil-collection's comint `newline' on read-only text."
+  (interactive)
+  (cond
+   ((comint-after-pmark-p) (call-interactively #'newline))
+   ((iuiw-agent-shell--fragment-at-point)
+    (call-interactively #'agent-shell-ui-toggle-fragment))
+   (t (call-interactively #'evil-ret))))
+
 (defun iuiw-agent-shell-dot-subdir (subdir)
   "Return SUBDIR of this project's agent-shell data, kept out of the repository.
 The data directory is named after the project's base name and a hash of
