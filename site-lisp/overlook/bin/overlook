@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Run and watch a project's long-running programs in the running Emacs,
+# where the user sees them on the dashboard.
+#   overlook run [--label L] [--cwd DIR] [--wait] [--for DUR] -- CMD...
+#                                 start CMD as program L (default: its program's name)
+#                                 in this project; one already running is left alone
+#   overlook ps [--all] [--json]  this project's programs, or every project's
+#   overlook capture NAME [--tail N]  the last N lines it shows (default 100, 0 for all)
+#   overlook send [--raw] NAME TEXT   type TEXT into it, then Enter unless --raw
+#   overlook key NAME KEY...      press keys: enter tab esc up down left right ctrl+c ...
+#   overlook wait NAME [--for DUR]    wait for its command to finish; exit with its status
+#                                 and print "NAME finished with exit N"
+#   overlook stop NAME            interrupt it, like ctrl+c
+#   overlook kill NAME            kill it and its buffer
+# NAME is a program's label, looked up in this project first, or its id from ps.
+# DUR is seconds, or a number ending in s, m or h.
+# Exit status: 0 done, 1 failed, 2 bad usage, 3 no such program, ambiguous, or its
+# label taken by another command, 4 Emacs not reachable, 124 wait timed out.
+# wait and run --wait exit with the program's status instead, which may be any of
+# these: their output tells which ("finished with exit N", or "error: ...").
+# run starts the command with this shell's environment and folder.
+# The project is that of the agent $COURIER_ID, else the one holding the
+# current folder; the Emacs server is $COURIER_SOCKET, else the default.
+set -uo pipefail
+
+if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+  sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$0"
+  exit 0
+fi
+
+encode() { printf '%s' "$1" | base64 | tr -d '\n'; }
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+socket=()
+[ -n "${COURIER_SOCKET:-}" ] && socket=(--socket-name "$COURIER_SOCKET")
+
+# This shell's exported variables, NUL separated, for the commands run starts.
+environment() {
+  local name
+  for name in $(compgen -e); do printf '%s=%s\0' "$name" "${!name}"; done
+}
+
+code=0 id="" form=""
+# Sets form to the Lisp form running ARGS in Emacs.
+build() {
+  local env=""
+  [ "$1" = run ] && env=$(environment | base64 | tr -d '\n')
+  form="(progn (require 'overlook-process-cli) (overlook-process-cli \"$out\""
+  form="$form \"$(encode "${COURIER_ID:-}")\" \"$(encode "$PWD")\" \"$env\""
+  local arg
+  for arg in "$@"; do form="$form \"$(encode "$arg")\""; done
+  form="$form))"
+}
+
+# Runs form in Emacs; sets code and id, and leaves what to print in $out.
+send() {
+  : > "$out"
+  local err
+  if ! err=$(emacsclient ${socket[@]+"${socket[@]}"} --eval "$form" 2>&1 > /dev/null); then
+    case "$err" in
+      *'*ERROR*'*) echo "error: Emacs could not run overlook: ${err#\*ERROR\*: }" >&2; exit 1 ;;
+      *) echo "error: cannot reach Emacs: $err" >&2; exit 4 ;;
+    esac
+  fi
+  if [ ! -s "$out" ]; then echo "error: Emacs gave no answer" >&2; exit 1; fi
+  IFS=$'\t' read -r code id < "$out"
+}
+
+call() { build "$@"; send; }
+
+body() { tail -n +2 "$out"; }
+
+seconds() {
+  case "$1" in
+    *h) echo $(( ${1%h} * 3600 )) ;;
+    *m) echo $(( ${1%m} * 60 )) ;;
+    *s) echo "${1%s}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Waits for program $1 to finish its command, at most $2 seconds when given.
+wait_for() {
+  local target=$1 limit=${2:-} start=$SECONDS state
+  build state "$target"
+  while :; do
+    send
+    if [ "$code" != 0 ]; then body >&2; exit "$code"; fi
+    state=$(body)
+    case "$state" in
+      exit*)
+        echo "$target finished with exit ${state#exit }"
+        exit "${state#exit }" ;;
+    esac
+    if [ -n "$limit" ] && [ $((SECONDS - start)) -ge "$limit" ]; then
+      echo "error: $target still running after ${limit}s" >&2
+      exit 124
+    fi
+    sleep 0.5
+  done
+}
+
+# Takes --wait and --for out of ARGS before the "--", if any.
+take_wait() {
+  wait=0 limit="" rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --wait) wait=1 ;;
+      --for)
+        [ $# -ge 2 ] || { echo "error: --for needs a value" >&2; exit 2; }
+        limit=$(seconds "$2"); shift ;;
+      --) rest+=("$@"); break ;;
+      *) rest+=("$1") ;;
+    esac
+    shift
+  done
+  case "$limit" in *[!0-9]*) echo "error: bad duration" >&2; exit 2 ;; esac
+}
+
+case "$1" in
+  wait)
+    shift
+    take_wait "$@"
+    [ ${#rest[@]} -eq 1 ] || { echo "Usage: overlook wait NAME [--for DUR]" >&2; exit 2; }
+    wait_for "${rest[0]}" "$limit" ;;
+  run)
+    shift
+    take_wait "$@"
+    call run ${rest[@]+"${rest[@]}"}
+    if [ "$code" != 0 ]; then body >&2; exit "$code"; fi
+    body
+    [ "$wait" = 1 ] && wait_for "$id" "$limit"
+    exit 0 ;;
+  *)
+    call "$@"
+    if [ "$code" != 0 ]; then body >&2; else body; fi
+    exit "$code" ;;
+esac
