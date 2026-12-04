@@ -1485,7 +1485,12 @@
   :after agent-shell
   :commands (iuiw-agent-shell-toggle iuiw-agent-shell-claude iuiw-agent-shell-codex iuiw-agent-shell-pi)
   :demand t
-  :autoload iuiw-agent-shell-dot-subdir)
+  :autoload iuiw-agent-shell-dot-subdir
+  :config
+  ;; 盖过 evil-collection 从 comint 继承的 normal 态 RET（newline）。
+  (evil-define-key* 'normal agent-shell-mode-map
+    (kbd "RET") #'iuiw-agent-shell-ret
+    [return] #'iuiw-agent-shell-ret))
 
 ;; overlook 第一次打开时检查本机 agent 能否读到 workspace 规则。
 (use-package overlook-agent-rules
