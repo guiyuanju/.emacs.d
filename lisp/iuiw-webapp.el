@@ -57,15 +57,19 @@ nsxwidget.m only counts INPUT and TEXTAREA as text boxes.")
 
 ;;; Moving by posts
 
-;; 页面先定义 W：posts() 帖子元素、header() 顶栏底边的 y、bottom() 底栏顶边的
-;; y（可省，默认窗口底）、key(p) 帖子的固定标识如链接（可省）、column() 帖子
-;; 所在的列、color 标记色。网站会重新渲染帖子元素，标在上面的 class 随之丢失，
-;; 这时把屏幕最上面的帖子当作当前帖子，j 就会往回跳，所以同时记下 key。选中的帖子放得下就居中，前后的帖子都露出一些，网站也会自动
-;; 播放它的视频（X、Instagram 都播放视口中部的）；放不下就从顶栏下开始，显示得
-;; 最多。放不下一屏的长帖子 j/k 先滚 1/4 屏，并画一条线标出刚才读到的位置；
-;; 放得下的露出一半时整条对齐。
+;; 页面先定义 W：posts() 帖子元素（隐藏的会跳过）、header() 顶栏底边的 y、
+;; bottom() 底栏顶边的 y（可省，默认窗口底）、key(p) 帖子的固定标识如链接
+;; （可省）、column() 帖子所在的列、color 标记色。网站会重新渲染帖子元素，标在
+;; 上面的 class 随之丢失，这时把屏幕最上面的帖子当作当前帖子，j 就会往回跳，
+;; 所以同时记下 key。
+;;
+;; 选中的帖子放得下就居中，前后的帖子都露出一些，网站也会自动播放它的视频
+;; （X、Instagram 都播放视口中部的）；放不下就从顶栏下开始，显示得最多。放不下
+;; 一屏的长帖子 j/k 先滚 1/4 屏，并画一条线标出刚才读到的位置；放得下的露出
+;; 一半时整条对齐。
 (defconst iuiw-webapp-nav-js
-  "const wPending = () => window.iuiwTarget != null ? window.iuiwTarget - scrollY : 0;
+  "const wPosts = () => W.posts().filter(p => p.getClientRects().length);
+const wPending = () => window.iuiwTarget != null ? window.iuiwTarget - scrollY : 0;
 const wRect = (e) => { const r = e.getBoundingClientRect(), o = wPending();
   return {top: r.top - o, bottom: r.bottom - o, height: r.height}; };
 const wHeader = () => W.header();
@@ -74,11 +78,11 @@ const wVisible = (p) => { const r = wRect(p);
   return r.bottom > wHeader() + 40 && r.top < wBottom(); };
 const wKey = (p) => W.key ? W.key(p) : null;
 const wFocused = () => { const k = window.iuiwKey;
-  const p = W.posts().find(p => (p.classList.contains('iuiw-current') || (k && wKey(p) == k))
+  const p = wPosts().find(p => (p.classList.contains('iuiw-current') || (k && wKey(p) == k))
                                && wVisible(p));
   if (p) p.classList.add('iuiw-current');
   return p; };
-const wCurrent = () => wFocused() || W.posts().find(wVisible);
+const wCurrent = () => wFocused() || wPosts().find(wVisible);
 const wMark = (p) => { document.querySelectorAll('.iuiw-current')
     .forEach(a => a.classList.remove('iuiw-current'));
   p.classList.add('iuiw-current'); window.iuiwKey = wKey(p); p.focus({preventScroll: true}); };
@@ -105,7 +109,7 @@ const wClick = (sel, root) => { const e = (root || document).querySelector(sel);
   "JS helpers moving by posts, given W.")
 
 (defconst iuiw-webapp-next-js
-  "const ps = W.posts(), c = wCurrent(), top = wHeader(), bottom = wBottom(),
+  "const ps = wPosts(), c = wCurrent(), top = wHeader(), bottom = wBottom(),
          step = Math.round(innerHeight / 4), page = Math.round((bottom - top) * 0.8);
    if (!c) { wScroll(page, bottom); return; }
    const r = wRect(c), n = ps[ps.indexOf(c) + 1];
@@ -120,7 +124,7 @@ After the last post, as on a post's own page, bring what follows it to
 the top; with no posts on screen, page down.")
 
 (defconst iuiw-webapp-previous-js
-  "const ps = W.posts(), c = wCurrent(), top = wHeader(),
+  "const ps = wPosts(), c = wCurrent(), top = wHeader(),
          step = Math.round(innerHeight / 4), page = Math.round((wBottom() - top) * 0.8);
    if (!c) { wScroll(-page, top); return; }
    const r = wRect(c);

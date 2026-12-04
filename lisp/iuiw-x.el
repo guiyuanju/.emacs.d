@@ -41,10 +41,12 @@
 
 (defconst iuiw-x--css-always
   "[data-testid=DMDrawer]{display:none!important}
-article.iuiw-current{box-shadow:inset 3px 0 0 #1d9bf0}"
+article.iuiw-current{box-shadow:inset 3px 0 0 #1d9bf0}
+[data-testid=cellInnerDiv]:has(article):not(:has(a[href*=\"/status/\"] time)){display:none!important}"
   "CSS always applied.
 The messages drawer covers posts, and g m opens messages; the selected
-post gets a bar on its left.")
+post gets a bar on its left.  Ads go: they are the posts with no
+timestamp, labeled 广告 or Ad.")
 
 (defconst iuiw-x--css-hide-nav
   "header[role=banner]{display:none!important}
