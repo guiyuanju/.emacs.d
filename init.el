@@ -236,14 +236,16 @@
   :custom
   (browse-url-browser-function #'eww-browse-url)
   (browse-url-secondary-browser-function #'browse-url-default-browser)
-  ;; eww 跑不了 JS：X、Instagram 进右侧的会话，视频站和其他 JS 渲染的社交站直接交给系统浏览器。
+  ;; eww 跑不了 JS：X、Instagram、YouTube 进右侧的会话，视频站和其他 JS 渲染的社交站直接交给系统浏览器。
   (browse-url-handlers
    `((,(rx "://" (? (+ (any "a-z0-9-")) ".") (or "x.com" "twitter.com") (or "/" eos))
       . iuiw-x-browse-url)
      (,(rx "://" (? (+ (any "a-z0-9-")) ".") "instagram.com" (or "/" eos))
       . iuiw-instagram-browse-url)
+     (,(rx "://" (? (+ (any "a-z0-9-")) ".") (or "youtube.com" "youtu.be") (or "/" eos))
+      . iuiw-youtube-browse-url)
      (,(rx "://" (? (+ (any "a-z0-9-")) ".")
-           (or "youtube.com" "youtu.be" "vimeo.com" "twitch.tv"
+           (or "vimeo.com" "twitch.tv"
                "bilibili.com" "facebook.com" "reddit.com")
            (or "/" eos))
       . browse-url-default-browser))))
@@ -310,7 +312,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "a" #'iuiw-webkit-ai-summarize
     "t" #'iuiw-webkit-ai-translate))
 
-;; X、Instagram 在右侧 side window 的常驻 xwidget 里，按键、焦点、外链见 iuiw-webapp.el 开头。
+;; X、Instagram、YouTube 在右侧 side window 的常驻 xwidget 里，按键、焦点、外链见 iuiw-webapp.el 开头。
 (use-package iuiw-x
   :ensure nil
   :commands (iuiw-x iuiw-x-browse-url)
@@ -324,6 +326,13 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :config
   (iuiw-instagram-evil-keys)
   (add-hook 'enable-theme-functions #'iuiw-instagram-sync-theme))
+
+(use-package iuiw-youtube
+  :ensure nil
+  :commands (iuiw-youtube iuiw-youtube-browse-url)
+  :config
+  (iuiw-youtube-evil-keys)
+  (add-hook 'enable-theme-functions #'iuiw-youtube-sync-theme))
 
 (use-package iuiw-webapp
   :ensure nil
@@ -836,6 +845,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "ow" '(elpher :which-key "Gemini/Gopher (elpher)")
     "ox" '(iuiw-x :which-key "X (side window)")
     "oi" '(iuiw-instagram :which-key "Instagram (side window)")
+    "oy" '(iuiw-youtube :which-key "YouTube (side window)")
     "of" '(iuiw-reveal-in-finder :which-key "reveal in Finder")
     "ok" '(iuiw-auth-copy-password :which-key "copy password")
     "oo" '(totp-auth :which-key "OTP")
