@@ -115,6 +115,18 @@ returning updates it. New projects append and closed projects disappear.
   run and how much of its context window is used.  The colors come from
   `overlook-agent-status-glyphs`.  A failed agent shows its error and
   stays marked, even once viewed, until it works again.
+- **A program**, with `overlook-process-mode`: a compilation, such as
+  `M-x compile`, or with `overlook-process-ghostel-mode` a ghostel
+  terminal, under the project it started in.  Its status glyph has the
+  agents' colors: yellow while a command runs, bold red when the
+  terminal rang its bell unseen, green when a command finished unseen,
+  red when it failed unseen; then its name, what it runs, and the
+  command's exit status when not zero, else how long it ran.  A shell's
+  commands are seen through ghostel's shell integration (OSC 133); a
+  program run with `ghostel-exec` counts as one command lasting until it
+  exits.  Its row offers interrupting, restarting and killing it.
+  Another frontend registers its buffers with `overlook-process-register`
+  and reports with `overlook-process-report`.
 - **A saved agent**: `claude saved`, dimmed, with its title and how long
   ago its last turn was.  Each agent running when Emacs quits is saved,
   in `overlook-agent-saved-file`; `RET` resumes its session where it left
@@ -205,6 +217,7 @@ turn on.
 | `overlook-agent-courier` | agents messaging, spawning and watching each other; personas |
 | `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by `overlook-remoted` |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
+| `overlook-process` (+ `-ghostel`) | the compilations and [ghostel](https://github.com/dakra/ghostel) terminals running in each project |
 
 ### Projects of several repos
 
@@ -287,6 +300,49 @@ On Emacs 31+, appointments share a built-in `system-sleep` token, keeping
 the system awake while allowing the display to sleep. It is released after the last
 appointment is cancelled or its continued turn finishes, fails or needs
 user attention. Closing the laptop lid can still suspend execution.
+
+### Programs agents start: overlook
+
+```elisp
+(require 'overlook-process-ghostel)
+(overlook-process-mode 1)
+(overlook-process-ghostel-mode 1)   ; optional: run them in ghostel terminals
+```
+
+An agent's own background commands are invisible to you and die with
+it.  The `overlook` command in `bin/`, on the PATH of agents that
+courier starts, runs them in Emacs instead: in a buffer of the
+agent's project, listed on the dashboard, outliving the agent's turn.
+
+```sh
+overlook run --label web -- npm run dev    # left alone if web runs it already
+overlook ps [--all] [--json]
+overlook capture web --tail 40
+overlook send web 'y'                      # then Enter; key web ctrl+c presses keys
+overlook run --label test --wait --for 20m -- go test ./...
+overlook wait test --for 10m               # exits with its status; 124 on timeout
+overlook stop web                          # interrupt; kill web kills its buffer
+```
+
+A program is named by its label, looked up in the caller's project
+first, or by its buffer's name, the id `ps` lists.  A label defaults to
+the program's name; one running another command is refused rather than
+run over, as is a shell.  Exit status 2 is bad usage, 3 a program
+missing, ambiguous or its label taken, 4 Emacs out of reach; `wait`
+exits with the program's status instead and prints it.  The project is
+that of the agent `$COURIER_ID` names, else the open one holding the
+current folder, else none.  `run` passes the caller's environment, less
+`COURIER_ID` and its terminal's variables, so a virtualenv or nvm
+shell runs the same programs.  Programs run through
+`overlook-process-run-function`: a comint compilation buffer, or with
+`overlook-process-ghostel-mode` an interactive ghostel-compile buffer.
+Waiting happens in the script, so Emacs never blocks.  The
+`overlook-process` skill tells agents to use it; like courier's skills,
+it is linked into `overlook-courier-skill-directories`.
+
+`overlook run` runs what it is given, as the agent's own shell would,
+but under one command name: an agent's permission rules see `overlook run`,
+not the command, so do not allow it without asking.
 
 ### Agents working together: courier
 
