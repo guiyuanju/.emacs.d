@@ -265,6 +265,16 @@ Nil when it cannot be built."
 
 ;;; Session and window
 
+(defcustom iuiw-webapp-login-hosts
+  (rx bos (or "accounts.google.com" "accounts.youtube.com"
+              "appleid.apple.com" "idmsa.apple.com")
+      eos)
+  "Regexp matching sign-in hosts every session stays on.
+\"Sign in with Google/Apple\" navigates the session there and redirects
+back; sent to `browse-url', the sign-in cannot return to the site."
+  :type 'regexp
+  :group 'xwidget)
+
 (defun iuiw-webapp-host-p (url hosts)
   "Non-nil when URL's host matches regexp HOSTS, or URL has no host."
   (let ((host (url-host (url-generic-parse-url url))))
@@ -272,14 +282,15 @@ Nil when it cannot be built."
 
 (defun iuiw-webapp-callback (xwidget event hosts setup)
   "`xwidget-webkit-callback', then keep XWIDGET on HOSTS.
-Pages off HOSTS go to `browse-url' in the main area and the session goes
-back; SETUP runs after each page on HOSTS loads."
+Pages off HOSTS and `iuiw-webapp-login-hosts' go to `browse-url' in the
+main area and the session goes back; SETUP runs after each page on HOSTS loads."
   (xwidget-webkit-callback xwidget event)
   (when (eq event 'load-changed)
     (let ((url (xwidget-webkit-uri xwidget)))
       (pcase (nth 3 last-input-event)
         ("load-committed"
-         (unless (or (null url) (string-prefix-p "about:" url) (iuiw-webapp-host-p url hosts))
+         (unless (or (null url) (string-prefix-p "about:" url) (iuiw-webapp-host-p url hosts)
+                     (iuiw-webapp-host-p url iuiw-webapp-login-hosts))
            (xwidget-webkit-goto-history xwidget -1)
            (with-selected-window (or (iuiw-layout-main-window) (selected-window))
              (browse-url url))))
