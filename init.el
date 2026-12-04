@@ -1698,6 +1698,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (overlook-agent-diff-mode 1)
   (overlook-usage-mode 1)
   (overlook-agent-courier-mode 1)
+  ;; 项目里的编译和 ghostel 终端也列在看板上。
+  (require 'overlook-process-ghostel)
+  (overlook-process-mode 1)
+  (overlook-process-ghostel-mode 1)
   (add-to-list 'savehist-additional-variables 'overlook-project-switch-times)
   ;; 看板上 agent 的名字换成图标。
   (with-eval-after-load 'nerd-icons
