@@ -236,12 +236,13 @@
   :custom
   (browse-url-browser-function #'eww-browse-url)
   (browse-url-secondary-browser-function #'browse-url-default-browser)
-  ;; eww 跑不了 JS，视频站和 JS 渲染的社交站直接交给系统浏览器。
+  ;; eww 跑不了 JS：X 进右侧的 X 会话，视频站和其他 JS 渲染的社交站直接交给系统浏览器。
   (browse-url-handlers
-   `((,(rx "://" (? (+ (any "a-z0-9-")) ".")
+   `((,(rx "://" (? (+ (any "a-z0-9-")) ".") (or "x.com" "twitter.com") (or "/" eos))
+      . iuiw-x-browse-url)
+     (,(rx "://" (? (+ (any "a-z0-9-")) ".")
            (or "youtube.com" "youtu.be" "vimeo.com" "twitch.tv"
-               "bilibili.com" "x.com" "twitter.com" "instagram.com"
-               "facebook.com" "reddit.com")
+               "bilibili.com" "instagram.com" "facebook.com" "reddit.com")
            (or "/" eos))
       . browse-url-default-browser))))
 
@@ -306,6 +307,15 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (evil-define-key* 'normal xwidget-webkit-mode-map
     "a" #'iuiw-webkit-ai-summarize
     "t" #'iuiw-webkit-ai-translate))
+
+;; X 在右侧 side window 的常驻 xwidget 里，按键、发帖、主题、外链见 iuiw-x.el 开头。
+(use-package iuiw-x
+  :ensure nil
+  :commands (iuiw-x iuiw-x-browse-url)
+  :config
+  (iuiw-x-evil-keys)
+  (add-hook 'enable-theme-functions #'iuiw-x-sync-theme)
+  (add-hook 'window-selection-change-functions #'iuiw-x-english-input))
 
 ;; Separate windows with background-colored space instead of lines.
 (use-package spacious-padding
@@ -810,6 +820,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "oj" '(iuiw-jp-list :which-key "jp notes")
     "oG" '(iuiw-playground-open :which-key "open playground")
     "ow" '(elpher :which-key "Gemini/Gopher (elpher)")
+    "ox" '(iuiw-x :which-key "X (side window)")
     "of" '(iuiw-reveal-in-finder :which-key "reveal in Finder")
     "ok" '(iuiw-auth-copy-password :which-key "copy password")
     "oo" '(totp-auth :which-key "OTP")
