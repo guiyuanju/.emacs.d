@@ -308,14 +308,19 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "a" #'iuiw-webkit-ai-summarize
     "t" #'iuiw-webkit-ai-translate))
 
-;; X 在右侧 side window 的常驻 xwidget 里，按键、发帖、主题、外链见 iuiw-x.el 开头。
+;; X 在右侧 side window 的常驻 xwidget 里，按键、焦点、外链见 iuiw-webapp.el 开头。
 (use-package iuiw-x
   :ensure nil
   :commands (iuiw-x iuiw-x-browse-url)
   :config
   (iuiw-x-evil-keys)
-  (add-hook 'enable-theme-functions #'iuiw-x-sync-theme)
-  (add-hook 'window-selection-change-functions #'iuiw-x-english-input))
+  (add-hook 'enable-theme-functions #'iuiw-x-sync-theme))
+
+(use-package iuiw-webapp
+  :ensure nil
+  :after xwidget
+  :config
+  (add-hook 'window-selection-change-functions #'iuiw-webapp-english-input))
 
 ;; Separate windows with background-colored space instead of lines.
 (use-package spacious-padding
