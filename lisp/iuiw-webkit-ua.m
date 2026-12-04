@@ -6,6 +6,8 @@
    -[WKWebView setCustomUserAgent:] so webviews created later get the UA
    given here, and sets it on the webviews already shown in a window
    (hidden ones are not in any view tree; set it again once shown).
+   It also gives pages real popups (see "Popups" below) and
+   real clicks (`iuiw-webkit-click').
 
    Build: see `iuiw-webapp--ua-module' in iuiw-webapp.el.  */
 
@@ -117,6 +119,116 @@ Fclick (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
   return env->intern (env, "nil");
 }
 
+/* Popups.  XwWebView's createWebView loads every new window into itself
+   and returns nil, so a popup has no window.opener: "Sign in with Google"
+   on X (ux_mode=popup) goes blank after picking the account, as the
+   popup can't hand the result back.  Here a window a script opens
+   (window.open) gets a real webview, with WebKit's configuration so the
+   opener link holds, in its own window that closes with window.close().
+   Link clicks (target=_blank) still go to XwWebView, which keeps
+   external links going to `browse-url'.  */
+
+static IMP original_create = NULL;
+static NSMutableArray *popup_windows = nil;
+
+@interface IuiwPopup : NSObject <WKUIDelegate, NSWindowDelegate>
+@end
+
+static WKWebView *open_popup (WKWebViewConfiguration *configuration,
+                              WKWindowFeatures *features);
+
+@implementation IuiwPopup
+- (WKWebView *)webView:(WKWebView *)webView
+    createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+               forNavigationAction:(WKNavigationAction *)action
+                    windowFeatures:(WKWindowFeatures *)features
+{
+  return open_popup (configuration, features);
+}
+
+- (void)webViewDidClose:(WKWebView *)webView
+{
+  [webView.window close];
+}
+
+- (void)windowWillClose:(NSNotification *)notification
+{
+  NSWindow *window = notification.object;
+  window.delegate = nil;
+  ((WKWebView *) window.contentView).UIDelegate = nil;
+  [popup_windows removeObject:window];
+  [self release];
+}
+@end
+
+static WKWebView *
+open_popup (WKWebViewConfiguration *configuration, WKWindowFeatures *features)
+{
+  CGFloat width = features.width ? features.width.doubleValue : 500;
+  CGFloat height = features.height ? features.height.doubleValue : 650;
+  NSWindow *window = [[NSWindow alloc]
+    initWithContentRect:NSMakeRect (0, 0, width, height)
+              styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                         | NSWindowStyleMaskResizable)
+                backing:NSBackingStoreBuffered defer:NO];
+  window.releasedWhenClosed = NO;
+  WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect (0, 0, width, height)
+                                       configuration:configuration];
+  if (user_agent)
+    view.customUserAgent = user_agent;
+  IuiwPopup *delegate = [[IuiwPopup alloc] init];
+  view.UIDelegate = delegate;
+  window.delegate = delegate;
+  window.contentView = view;
+  [view release];
+  [window bind:NSTitleBinding toObject:view withKeyPath:@"title" options:nil];
+  NSWindow *parent = [NSApp keyWindow] ? [NSApp keyWindow] : [NSApp mainWindow];
+  if (parent)
+    {
+      NSRect p = parent.frame;
+      [window setFrameOrigin:NSMakePoint (NSMidX (p) - width / 2,
+                                          NSMidY (p) - height / 2)];
+    }
+  else
+    [window center];
+  if (!popup_windows)
+    popup_windows = [[NSMutableArray alloc] init];
+  [popup_windows addObject:window];
+  [window release];
+  [NSApp activateIgnoringOtherApps:YES];
+  [window makeKeyAndOrderFront:nil];
+  return view;
+}
+
+static WKWebView *
+xw_create (id self, SEL cmd, WKWebView *webView,
+           WKWebViewConfiguration *configuration,
+           WKNavigationAction *action, WKWindowFeatures *features)
+{
+  if (action.navigationType != WKNavigationTypeLinkActivated)
+    return open_popup (configuration, features);
+  if (original_create)
+    return ((WKWebView *(*) (id, SEL, WKWebView *, WKWebViewConfiguration *,
+                             WKNavigationAction *, WKWindowFeatures *))
+            original_create) (self, cmd, webView, configuration, action, features);
+  [webView loadRequest:action.request];
+  return nil;
+}
+
+static void
+install_popups (void)
+{
+  Class xw = objc_getClass ("XwWebView");
+  if (!xw)
+    return;
+  SEL sel = @selector (webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:);
+  Method m = class_getInstanceMethod (xw, sel);
+  if (m)
+    original_create = method_setImplementation (m, (IMP) xw_create);
+  else
+    class_addMethod (xw, sel, (IMP) xw_create, "@@:@@@@");
+}
+
 int
 emacs_module_init (struct emacs_runtime *runtime)
 {
@@ -125,6 +237,7 @@ emacs_module_init (struct emacs_runtime *runtime)
   emacs_env *env = runtime->get_environment (runtime);
   if (env->size < sizeof (*env))
     return 2;
+  install_popups ();
   emacs_value fn = env->make_function
     (env, 1, 1, Fset_user_agent,
      "Make xwidget webviews send user agent UA.\n"
