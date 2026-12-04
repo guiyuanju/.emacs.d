@@ -10,7 +10,7 @@
 ;; Emacs 收下，用 JS 直接操作页面。点过网页后 WebView 成了 first responder，
 ;; ⌘ 键到不了 Emacs，所以鼠标点完就交还焦点。Emacs 收键时中文输入法会把字母
 ;; 吃进拼音，所以选中这些窗口时切到英文。NS 版不能从 Lisp 取消导航，外链只能
-;; 等页面跳走后退回来。UA 写死成 Safari 11，Lisp 改不了。
+;; 等页面跳走后退回来。UA 写死成 Safari 11，见「User agent」一节。
 
 ;;; Code:
 
@@ -212,6 +212,57 @@ Text boxes get focus instead.  ESC or C-g cancels."
       (xwidget-webkit-execute-script
        xwidget "document.querySelectorAll('.iuiw-hint').forEach(e => e.remove()); window.iuiwHints = null;"))))
 
+;;; User agent
+
+;; nsxwidget.m 把 UA 写死成 Safari 11，Lisp 改不了：Google 拒绝这么旧的浏览器
+;; 登录，YouTube、Instagram 提示浏览器不受支持。iuiw-webkit-ua.m 是个动态模块，
+;; 替换 WKWebView 的 UA setter；第一次用时用 clang 编译到 var/。
+
+(defun iuiw-webapp--safari-version ()
+  "The installed Safari's version, or nil."
+  (with-temp-buffer
+    (when (eq 0 (ignore-errors
+                  (call-process "defaults" nil t nil "read"
+                                "/Applications/Safari.app/Contents/Info.plist"
+                                "CFBundleShortVersionString")))
+      (string-trim (buffer-string)))))
+
+(defcustom iuiw-webapp-user-agent
+  (format "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%s Safari/605.1.15"
+          (or (iuiw-webapp--safari-version) "18.0"))
+  "User agent xwidget webviews send, as the installed Safari; nil keeps Safari 11."
+  :type '(choice string (const nil))
+  :group 'xwidget)
+
+(defconst iuiw-webapp--ua-source
+  (expand-file-name "iuiw-webkit-ua.m" (file-name-directory (or load-file-name buffer-file-name)))
+  "Source of the user agent module.")
+
+(defun iuiw-webapp--ua-module ()
+  "The user agent module, built first when missing or older than its source.
+Nil when it cannot be built."
+  (let ((module (expand-file-name (locate-user-emacs-file "var/iuiw-webkit-ua.dylib"))))
+    (when (file-newer-than-file-p iuiw-webapp--ua-source module)
+      (make-directory (file-name-directory module) t)
+      (with-temp-buffer
+        (unless (eq 0 (call-process
+                       "clang" nil t nil "-dynamiclib" "-O2"
+                       (concat "-I" (expand-file-name "../Resources/include" invocation-directory))
+                       "-framework" "Cocoa" "-framework" "WebKit"
+                       "-o" module iuiw-webapp--ua-source))
+          (message "iuiw-webapp: cannot build %s: %s" module (buffer-string))
+          (setq module nil))))
+    module))
+
+(defun iuiw-webapp-apply-user-agent ()
+  "Give webviews created from now on, and those shown, `iuiw-webapp-user-agent'."
+  (when (and iuiw-webapp-user-agent module-file-suffix (featurep 'ns))
+    (unless (featurep 'iuiw-webkit-ua)
+      (when-let* ((module (iuiw-webapp--ua-module)))
+        (module-load module)))
+    (when (fboundp 'iuiw-webkit-set-user-agent)
+      (iuiw-webkit-set-user-agent iuiw-webapp-user-agent))))
+
 ;;; Session and window
 
 (defun iuiw-webapp-host-p (url hosts)
@@ -240,6 +291,7 @@ back; SETUP runs after each page on HOSTS loads."
   "Create a session buffer loading URL with CALLBACK and MODE on; return it.
 Leave `xwidget-webkit-last-session-buffer' as it was, so links other
 code opens in xwidget do not navigate the session away."
+  (iuiw-webapp-apply-user-agent)
   (let* ((last xwidget-webkit-last-session-buffer)
          (buffer (xwidget-webkit--create-new-session-buffer url callback)))
     (with-current-buffer buffer
@@ -257,9 +309,11 @@ code opens in xwidget do not navigate the session away."
     (xwidget-webkit-current-session)))
 
 (defun iuiw-webapp-show (buffer)
-  "Show session BUFFER in the right side window and select it."
+  "Show session BUFFER in the right side window and select it.
+Hidden webviews are in no window, so their user agent is set here."
   (select-window (or (get-buffer-window buffer)
-                     (display-buffer buffer iuiw-layout-right-action))))
+                     (display-buffer buffer iuiw-layout-right-action)))
+  (iuiw-webapp-apply-user-agent))
 
 (defun iuiw-webapp-toggle (buffer show)
   "Hide BUFFER's window when it is selected, else call SHOW."
