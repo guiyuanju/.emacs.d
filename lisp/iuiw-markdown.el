@@ -49,7 +49,7 @@
 (defconst iuiw-markdown--live-script
   (expand-file-name "iuiw-markdown-live.js"
                     (file-name-directory (or load-file-name buffer-file-name)))
-  "The page script; markdown, highlighting and d2 all render in the browser.")
+  "The page script; markdown, highlighting and diagrams render in the browser.")
 
 (defvar httpd-port)
 (declare-function httpd-start "simple-httpd")
@@ -70,8 +70,8 @@
    (format "<base href=\"/imp/live/%s/\"/>\n" (url-hexify-string name))
    iuiw-markdown--style-head
    "<style>\n"
-   ".d2-block svg { max-width: 100%; height: auto; }\n"
-   ".d2-error { color: #cf222e; white-space: pre-wrap; }\n"
+   ".diagram svg { max-width: 100%; height: auto; }\n"
+   ".diagram-error { color: #cf222e; white-space: pre-wrap; }\n"
    "#banner { position: fixed; top: 0; left: 0; right: 0; padding: .5rem 1rem;"
    " background: #fff8c5; color: #3b2300; font: 14px sans-serif; }\n"
    "</style>\n"

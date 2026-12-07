@@ -1,6 +1,6 @@
 // Live markdown preview page for `iuiw-markdown-live-preview'.
 // Emacs only sends the buffer's raw text over impatient-mode's long poll;
-// markdown, highlighting and d2 diagrams all render here.
+// markdown, highlighting and d2 / mermaid diagrams all render here.
 
 import markdownit from "https://esm.sh/markdown-it@14";
 import taskLists from "https://esm.sh/markdown-it-task-lists@2";
@@ -29,62 +29,105 @@ const md = markdownit({
 const fence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const token = tokens[idx];
-  if (token.info.trim() === "d2") {
-    return `<div class="d2-block" data-src="${md.utils.escapeHtml(token.content)}"></div>\n`;
+  const lang = token.info.trim();
+  if (lang in engines) {
+    const src = md.utils.escapeHtml(token.content);
+    return `<div class="diagram" data-lang="${lang}" data-src="${src}"></div>\n`;
   }
   return fence(tokens, idx, options, env, self);
 };
 
-// The WASM engine is several MB, so only documents with diagrams load it.
-let d2Instance;
-const d2 = () =>
-  (d2Instance ??= import("https://esm.sh/@d2lang/d2").then((m) => new m.D2()));
+const dark = matchMedia("(prefers-color-scheme: dark)");
 
-// Keyed by source so unchanged diagrams never re-render while typing elsewhere.
+// Each engine is several MB, so only documents with that kind of diagram
+// load it.
+const lazy = (load) => {
+  let p;
+  return () => (p ??= load());
+};
+const d2Engine = lazy(() => import("https://esm.sh/@d2lang/d2").then((m) => new m.D2()));
+const mermaidEngine = lazy(() =>
+  import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs").then((m) => {
+    // Without this mermaid appends its bomb-icon error SVG to <body>.
+    m.default.initialize({ startOnLoad: false, suppressErrorRendering: true });
+    return m.default;
+  }),
+);
+let mermaidSeq = 0;
+
+// d2 writes prefers-color-scheme into its SVG; mermaid bakes one theme in,
+// so its cache key includes the scheme.
+const engines = {
+  d2: {
+    key: (src) => `d2\n${src}`,
+    render: async (src) => (await d2Engine()).renderSVG(src, { darkThemeID: 200 }),
+  },
+  mermaid: {
+    key: (src) => `mermaid\n${dark.matches}\n${src}`,
+    render: async (src) => {
+      const m = await mermaidEngine();
+      m.initialize({
+        startOnLoad: false,
+        suppressErrorRendering: true,
+        theme: dark.matches ? "dark" : "default",
+      });
+      return (await m.render(`mermaid-${++mermaidSeq}`, src)).svg;
+    },
+  },
+};
+
+const keyOf = (el) => engines[el.dataset.lang].key(el.dataset.src);
+
+// Unchanged diagrams never re-render while typing elsewhere.
 const svgCache = new Map();
 // Last good diagram per position, shown while an edited block is re-rendering
 // or does not parse yet, so the page height does not jump.
 let lastShown = [];
 
 function fill(el, i) {
-  const hit = svgCache.get(el.dataset.src);
+  const hit = svgCache.get(keyOf(el));
   if (hit?.svg) lastShown[i] = hit.svg;
   const svg = hit?.svg ?? lastShown[i];
   el.innerHTML = svg ?? "";
   if (hit?.error) {
     const pre = document.createElement("pre");
-    pre.className = "d2-error";
+    pre.className = "diagram-error";
     pre.textContent = hit.error;
     el.append(pre);
   }
 }
 
-let d2Timer;
+let diagramTimer;
 function renderDiagrams() {
-  const blocks = [...article.querySelectorAll(".d2-block")];
+  const blocks = [...article.querySelectorAll(".diagram")];
   blocks.forEach(fill);
-  if (blocks.every((el) => svgCache.has(el.dataset.src))) return;
-  clearTimeout(d2Timer);
-  d2Timer = setTimeout(async () => {
-    const engine = await d2();
-    for (const el of article.querySelectorAll(".d2-block")) {
-      const src = el.dataset.src;
-      if (svgCache.has(src)) continue;
+  if (blocks.every((el) => svgCache.has(keyOf(el)))) return;
+  clearTimeout(diagramTimer);
+  diagramTimer = setTimeout(async () => {
+    for (const el of article.querySelectorAll(".diagram")) {
+      const key = keyOf(el);
+      if (svgCache.has(key)) continue;
       try {
-        svgCache.set(src, { svg: await engine.renderSVG(src, { darkThemeID: 200 }) });
+        svgCache.set(key, { svg: await engines[el.dataset.lang].render(el.dataset.src) });
       } catch (e) {
-        svgCache.set(src, { error: String(e?.message ?? e) });
+        svgCache.set(key, { error: String(e?.message ?? e) });
       }
+      // Show each diagram as it finishes so a slow engine does not hold up
+      // the others.
+      article.querySelectorAll(".diagram").forEach(fill);
     }
     if (svgCache.size > 200) {
-      const live = new Set(
-        [...article.querySelectorAll(".d2-block")].map((el) => el.dataset.src),
-      );
+      const live = new Set([...article.querySelectorAll(".diagram")].map(keyOf));
       for (const key of svgCache.keys()) if (!live.has(key)) svgCache.delete(key);
     }
-    article.querySelectorAll(".d2-block").forEach(fill);
+    article.querySelectorAll(".diagram").forEach(fill);
   }, 300);
 }
+
+dark.addEventListener("change", () => {
+  lastShown = [];
+  renderDiagrams();
+});
 
 function render(text) {
   // denote 的 YAML front matter 不是正文。
