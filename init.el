@@ -1231,8 +1231,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :custom
   (js-indent-level 2))
 
+;; css-mode 依赖 eww，启动时加载会经 iuiw-eww-ai 牵出 elfeed，那时 elpaca 还没把它放进 load-path。
 (use-package css-mode
   :ensure nil
+  :defer t
   :custom
   (css-indent-offset 2))
 
