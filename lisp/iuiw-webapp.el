@@ -372,6 +372,30 @@ tabs to save them, so saved layouts stay as they were."
           (display-buffer shown iuiw-layout-right-action)
           (select-window selected))))))
 
+;;; Out of sight
+
+;; 会话常驻，隐藏窗口（q、切 tab）后页面还在跑，正在播的视频不一定停，
+;; 所以离开视线时暂停页面里所有媒体。
+
+(defconst iuiw-webapp-pause-js
+  "document.querySelectorAll('video, audio').forEach(m => m.pause())"
+  "JS pausing every video and audio in the page.")
+
+(defvar-local iuiw-webapp--visible nil
+  "Non-nil while the session buffer was last seen in a visible window.")
+
+(defun iuiw-webapp-pause-hidden (_frame)
+  "Pause media in web app sessions that just went out of sight.
+For `window-buffer-change-functions'."
+  (dolist (buffer (buffer-list))
+    (when (buffer-local-value 'iuiw-webapp--app buffer)
+      (let ((visible (and (get-buffer-window buffer 'visible) t)))
+        (with-current-buffer buffer
+          (when (and iuiw-webapp--visible (not visible))
+            (when-let* ((xwidget (xwidget-at (point-min))))
+              (xwidget-webkit-execute-script xwidget iuiw-webapp-pause-js)))
+          (setq iuiw-webapp--visible visible))))))
+
 (defun iuiw-webapp-english-input (frame)
   "Switch to the English input source when a web app's window gets selected.
 For `window-selection-change-functions': Emacs reads the app's keys

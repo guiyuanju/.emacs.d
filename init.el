@@ -341,6 +341,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (add-hook 'window-selection-change-functions #'iuiw-webapp-english-input)
   ;; 切 tab 时右侧的 X、Instagram、YouTube 跟过去；在 tabspaces 恢复布局、overlook 之后。
   (add-hook 'window-buffer-change-functions #'iuiw-webapp-track-shown)
+  (add-hook 'window-buffer-change-functions #'iuiw-webapp-pause-hidden)
   (add-hook 'tab-bar-tab-post-select-functions #'iuiw-webapp-follow-tab 90))
 
 ;; Separate windows with background-colored space instead of lines.
