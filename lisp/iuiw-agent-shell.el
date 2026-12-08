@@ -190,17 +190,56 @@ fragment when point is on plain output."
                     ((<= (map-elt block :start) pos (map-elt block :end))))
           start)))))
 
+(defun iuiw-agent-shell--ret-command-at-point ()
+  "Return the command the `keymap' property at point binds to RET, or nil.
+agent-shell binds only RET (C-m) on its question form controls, permission
+buttons and links.  The Return key sends `return', which the normal state
+binding of `iuiw-agent-shell-ret' catches before it is translated to RET,
+so those bindings are never reached in normal state without this."
+  (when-let* ((map (get-char-property (point) 'keymap))
+              (command (lookup-key map (kbd "RET")))
+              ((commandp command)))
+    command))
+
 (defun iuiw-agent-shell-ret ()
-  "Fold the fragment at point in the output; elsewhere act like RET normally does.
-agent-shell only puts its fold keymap on the arrow and the labels, so
-in normal state RET on a tool call's description or an unfolded body
-fell through to evil-collection's comint `newline' on read-only text."
+  "Run the RET binding of the control at point, or fold the fragment at point.
+Elsewhere act like RET normally does.  agent-shell only puts its fold
+keymap on the arrow and the labels, so in normal state RET on a tool
+call's description or an unfolded body fell through to evil-collection's
+comint `newline' on read-only text."
   (interactive)
-  (cond
-   ((comint-after-pmark-p) (call-interactively #'newline))
-   ((iuiw-agent-shell--fragment-at-point)
-    (call-interactively #'agent-shell-ui-toggle-fragment))
-   (t (call-interactively #'evil-ret))))
+  (if-let* ((command (iuiw-agent-shell--ret-command-at-point)))
+      (call-interactively command)
+    (cond
+     ((comint-after-pmark-p) (call-interactively #'newline))
+     ((iuiw-agent-shell--fragment-at-point)
+      (call-interactively #'agent-shell-ui-toggle-fragment))
+     (t (call-interactively #'evil-ret)))))
+
+(defun iuiw-agent-shell--mark-other-fields (args)
+  "Mark the unmarked \"Other\" field of each question in ARGS as its free-text answer.
+ARGS holds the field list `agent-shell-elicitation--link-custom-answers'
+is called with.  claude-agent-acp sends AskUserQuestion's free-text box
+of `question_N' as the text field `question_N_custom', but marks it as
+belonging to that question only for JetBrains AIR.  Unmarked, agent-shell
+draws it as a separate \"Other: (empty)\" field after the options instead
+of as one more option of the question."
+  (let* ((fields (car args))
+         (selects (seq-keep (lambda (field)
+                              (when (memq (map-elt field :type) '(single-select multi-select))
+                                (map-elt field :key)))
+                            fields)))
+    (list (mapcar (lambda (field)
+                    (let ((key (map-elt field :key)))
+                      (if-let* (((eq (map-elt field :type) 'string))
+                                ((not (map-elt field :custom-answer-for)))
+                                ((string-suffix-p "_custom" key))
+                                (select (string-remove-suffix "_custom" key))
+                                ((member select selects)))
+                          (cons (cons :custom-answer-for select)
+                                (assq-delete-all :custom-answer-for (copy-alist field)))
+                        field)))
+                  fields))))
 
 (defun iuiw-agent-shell-dot-subdir (subdir)
   "Return SUBDIR of this project's agent-shell data, kept out of the repository.
