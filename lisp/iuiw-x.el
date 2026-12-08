@@ -107,6 +107,8 @@ not stick."
 ;; X 自己的快捷键只在页面有系统焦点时响应，从 Emacs 选中窗口时页面没有焦点，
 ;; 所以这里直接操作页面：自己移动选中的帖子，点帖子里的按钮和导航链接。
 ;; 左栏隐藏时链接仍在 DOM 里，click() 照样触发 X 的路由。
+;; 时间线上的多图是横向 scroll-snap 轮播，翻页按钮的 aria-label 随语言变（上一个／下一步），
+;; 所以 xSlide 直接滚容器；第一张前面有和正文对齐的留白，按它对齐。
 
 (defconst iuiw-x--page-lib
   (concat
@@ -120,6 +122,15 @@ not stick."
 const xBox = () => { const bs = [...document.querySelectorAll(
     '[data-testid^=tweetTextarea_][contenteditable=true]')];
   return bs.filter(b => b.closest('#layers')).pop() || bs.pop(); };
+const xSlide = (dir) => {
+  let s = wCurrent()?.querySelector('[data-testid=tweetPhoto], [data-testid=videoComponent]');
+  while (s && !getComputedStyle(s).scrollSnapType.startsWith('x')) s = s.parentElement;
+  if (!s) return false;
+  const l = s.getBoundingClientRect().left, xs = [...s.children].map(c => c.getBoundingClientRect().left - l),
+        pad = xs[0] + s.scrollLeft,
+        x = dir > 0 ? xs.find(x => x > pad + 2) : xs.filter(x => x < pad - 2).pop();
+  if (x !== undefined) s.scrollBy({left: x - pad, behavior: 'smooth'});
+  return true; };
 "
    iuiw-webapp-nav-js)
   "JS helpers prepended to each key's script.")
@@ -161,20 +172,25 @@ Text boxes get focus instead.  ESC or C-g cancels."
 (iuiw-x--defkey bookmark "Bookmark the selected post, or remove the bookmark."
   "wClick('[data-testid=bookmark],[data-testid=removeBookmark]', wCurrent());")
 (iuiw-x--defkey open "Open the selected post, else the topmost one on screen.
-Click its timestamp link; ads have none, so click the post itself."
+Click its timestamp link; ads have none, so click the post itself.
+On the post's own page, open its first photo or video instead."
   "const p = wCurrent(); if (!p) return;
+   const m = p.querySelector('[data-testid=tweetPhoto], [data-testid=videoComponent]');
+   if (m && wKey(p) == location.pathname) return (m.closest('a') || m).click();
    const t = p.querySelector('a[href*=\"/status/\"] time');
    (t ? t.closest('a') : p).click();")
 (iuiw-x--defkey photo "Open the selected post's first photo or video."
   "wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
-(iuiw-x--defkey photo-next "Show the next photo; on a post, open its first photo.
-In the photo viewer, go to the next photo."
-  "const s = document.querySelector('[aria-label=下一张幻灯片], [aria-label=\"Next slide\"]');
-   if (s) s.click();
-   else if (!/\\/photo\\//.test(location.pathname))
-     wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
-(iuiw-x--defkey photo-previous "In the photo viewer, show the previous photo."
-  "wClick('[aria-label=上一张幻灯片], [aria-label=\"Previous slide\"]');")
+(iuiw-x--defkey photo-next "Show the next photo.
+In the photo viewer, or among the selected post's photos."
+  "if (/\\/photo\\//.test(location.pathname))
+     wClick('[aria-label=下一张幻灯片], [aria-label=\"Next slide\"]');
+   else xSlide(1);")
+(iuiw-x--defkey photo-previous "Show the previous photo.
+In the photo viewer, or among the selected post's photos."
+  "if (/\\/photo\\//.test(location.pathname))
+     wClick('[aria-label=上一张幻灯片], [aria-label=\"Previous slide\"]');
+   else xSlide(-1);")
 (iuiw-x--defkey more "Show more: the selected post's full text, else the first on screen.
 That is a post's \"Show more\" or a page's \"Show more replies\"."
   "const shown = (e) => { const r = e.getBoundingClientRect();
