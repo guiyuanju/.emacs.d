@@ -849,6 +849,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "ox" '(iuiw-x :which-key "X (side window)")
     "oi" '(iuiw-instagram :which-key "Instagram (side window)")
     "oy" '(iuiw-youtube :which-key "YouTube (side window)")
+    "oh" '(hackernews :which-key "Hacker News")
     "of" '(iuiw-reveal-in-finder :which-key "reveal in Finder")
     "ok" '(iuiw-auth-copy-password :which-key "copy password")
     "oo" '(totp-auth :which-key "OTP")
@@ -1729,6 +1730,22 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :ensure (:host github :repo "systemhalted/sdkman.el")
   :init
   (global-sdkman-mode 1))
+
+;; 链接和评论页都走 browse-url，也就是 eww；evil-collection 带了它的按键。
+(defun iuiw-hackernews-evil-keys (&optional mode _keymaps)
+  "Move j/k by story in hackernews, once evil-collection set up MODE.
+evil-collection leaves j/k as line motions, which land on the score
+column; its RET then finds no button there and fails."
+  (when (memq mode '(nil hackernews))
+    (evil-define-key* 'normal hackernews-mode-map
+      "j" #'hackernews-next-item
+      "k" #'hackernews-previous-item)))
+
+(use-package hackernews
+  :commands hackernews
+  :config
+  (iuiw-hackernews-evil-keys)
+  (add-hook 'evil-collection-setup-hook #'iuiw-hackernews-evil-keys))
 
 (use-package elfeed
   :custom
