@@ -1550,7 +1550,11 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 盖过 evil-collection 从 comint 继承的 normal 态 RET（newline）。
   (evil-define-key* 'normal agent-shell-mode-map
     (kbd "RET") #'iuiw-agent-shell-ret
-    [return] #'iuiw-agent-shell-ret))
+    [return] #'iuiw-agent-shell-ret)
+  ;; claude-agent-acp 只给 JetBrains AIR 标出每题的 Other 输入框，补上标记，
+  ;; Other 才作为该题的一个选项显示。
+  (advice-add 'agent-shell-elicitation--link-custom-answers :filter-args
+              #'iuiw-agent-shell--mark-other-fields))
 
 ;; overlook 第一次打开时检查本机 agent 能否读到 workspace 规则。
 (use-package overlook-agent-rules
