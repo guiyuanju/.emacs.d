@@ -1095,7 +1095,13 @@ Agents are listed; usage and repos are not."
                             "p"))
                    '(("a/ +3" ("b/y.el +1") ("x.el +1") ("z.el +1"))
                      ("c/d/e/w.el +2 −1")
-                     ("r.el +1")))))
+                     ("r.el +1"))))
+    (should (equal (mapcar #'tree
+                           (overlook-repo--file-rows
+                            temporary-file-directory
+                            '((".claude/worktrees/a/" "??") (".claude/worktrees/b/" "??"))
+                            "p"))
+                   '((".claude/worktrees/" ("a/ new") ("b/ new"))))))
   (should (equal (overlook-repo--folder-label "site-lisp/overlook/test/" 10) "s/o/test/"))
   (should (equal (overlook-repo--folder-label "site-lisp/overlook/" 40) "site-lisp/overlook/")))
 
