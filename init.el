@@ -1719,7 +1719,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
               ("antigravity" . ,(nerd-icons-codicon "nf-cod-sparkle"))
               ("deepseek" . ,(nerd-icons-mdicon "nf-md-dolphin")))))
   (require 'overlook-usage-deepseek)
-  (require 'overlook-usage-antigravity)
   ;; 看板的键在 evil normal state 里同样可用，另加 gr 刷新；一行折成多行时 j/k 仍按整行走，j 跨过折叠的行。
   (with-eval-after-load 'evil
     (pcase-dolist (`(,key . ,command) overlook-keys)

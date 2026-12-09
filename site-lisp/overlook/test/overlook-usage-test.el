@@ -130,7 +130,7 @@
   (dolist (columns '(55 69 100))
     (with-temp-buffer
       (let ((overlook-usage--rows
-             (list (list "antigravity" (list "5h" 43 (+ (float-time) 66000)) (list "7d" 50 (+ (float-time) 902000)))
+             (list (list "codex" (list "5h" 43 (+ (float-time) 66000)) (list "7d" 50 (+ (float-time) 902000)))
                    (list "deepseek" (list "balance" "¥14.15" nil) (list "today" "~¥0.1600" nil)))))
         (cl-letf (((symbol-function 'overlook-columns) (lambda () columns)))
           (overlook-insert-rows (overlook-usage--dashboard-rows)))
