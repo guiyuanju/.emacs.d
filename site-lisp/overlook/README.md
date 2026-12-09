@@ -213,7 +213,7 @@ turn on.
 | `overlook-agent-worktree` | agents started in a worktree of their project, from the keyboard or the dashboard |
 | `overlook-agent-diff` | each file edit an agent finishes shown as a diff beside the agent, approved or not; the buffer holds the turn's edits and pops up only while the agent is shown, in a side window on the right that comes and goes with the agent: showing the agent in a main window brings it back, showing anything else there closes it; killing the agent, as restarting it does, kills its diffs |
 | `overlook-markers` | folders of several repos as one project |
-| `overlook-usage` (+ `-deepseek`, `-antigravity`) | plan usage and balances |
+| `overlook-usage` (+ `-deepseek`) | plan usage and balances |
 | `overlook-agent-courier` | agents messaging, spawning and watching each other; personas |
 | `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by `overlook-remoted` |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
@@ -242,7 +242,6 @@ repo; use the repo rows on the dashboard instead.
 (overlook-usage-mode 1)                         ; Claude and Codex
 (setopt overlook-usage-deepseek-api-key "sk-…") ; or a function returning it
 (require 'overlook-usage-deepseek)              ; DeepSeek balance and today's spending
-(require 'overlook-usage-antigravity)           ; Antigravity's weekly Gemini limit (macOS)
 ```
 
 `RET` on a usage row opens the provider's usage page in the system browser.

@@ -592,10 +592,6 @@ several rows of AGENT's, the account in use's.  Unknown usage is not."
                       (overlook-usage-windows
                        (cdr (assoc name overlook-usage--rows))))))))))
 
-(defun overlook-usage--row-data (row)
-  "Compatibility adapter for ROW's business data."
-  (overlook-usage-data (overlook-row-id row)))
-
 (add-hook 'overlook-data-functions #'overlook-usage-data)
 
 (provide 'overlook-usage)
