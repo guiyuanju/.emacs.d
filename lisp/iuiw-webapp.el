@@ -20,6 +20,7 @@
 (require 'url-parse)
 
 (declare-function sis-set-english "sis")
+(declare-function evil-normalize-keymaps "evil-core")
 
 (defvar-local iuiw-webapp--app nil
   "Non-nil in the buffer of a web app session.")
@@ -308,6 +309,10 @@ code opens in xwidget do not navigate the session away."
     (with-current-buffer buffer
       (setq iuiw-webapp--app t)
       (funcall mode 1)
+      ;; evil 只在切换 state 时重读 minor mode 的 normal 键表。交互地打开时，
+      ;; evil-local-mode 在命令结束后才开、顺带读到；从 emacsclient 打开则不会。
+      (when (fboundp 'evil-normalize-keymaps)
+        (evil-normalize-keymaps))
       (xwidget-webkit-goto-uri (xwidget-webkit-current-session) url))
     (setq xwidget-webkit-last-session-buffer last)
     buffer))
