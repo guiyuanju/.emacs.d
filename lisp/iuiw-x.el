@@ -246,6 +246,28 @@ Click the link matching SELECTOR when present, else load PATH."
      (kill-new url)
      (message "%s" url))))
 
+(defun iuiw-x-copy-post-text ()
+  "Copy the selected post's text.
+Emoji are images with the emoji as alt text, which innerText skips.  A
+quoted post's text comes after the post's own, so the first is taken."
+  (interactive)
+  (iuiw-x--js
+   (format "(() => { %s
+  const t = wCurrent()?.querySelector('[data-testid=tweetText]');
+  if (!t) return null;
+  const c = t.cloneNode(true);
+  c.querySelectorAll('img[alt]').forEach(i => i.replaceWith(i.alt));
+  document.body.appendChild(c);
+  const s = c.innerText;
+  c.remove();
+  return s; })()" iuiw-x--page-lib)
+   (lambda (text)
+     (if (not (stringp text))
+         (message "No text in this post")
+       (kill-new text)
+       (message "Copied: %s" (truncate-string-to-width
+                              (string-replace "\n" " " text) 60 nil nil t))))))
+
 (defvar-keymap iuiw-x-mode-map
   :doc "Keys in the X session.")
 
@@ -294,7 +316,8 @@ Click the link matching SELECTOR when present, else load PATH."
     "gb" #'iuiw-x-goto-bookmarks
     "gi" #'iuiw-x-goto-lists
     "gs" #'iuiw-x-goto-settings
-    "yy" #'iuiw-x-copy-post-url
+    "y" #'iuiw-x-copy-post-text
+    "Y" #'iuiw-x-copy-post-url
     "zn" #'iuiw-x-toggle-nav
     "O" #'iuiw-x-open-externally
     "R" #'xwidget-webkit-reload
