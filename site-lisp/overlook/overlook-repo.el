@@ -401,7 +401,9 @@ Their common folders are left out, and the name when only folders changed."
                             ((string-search "D" code) " deleted")
                             ((overlook-repo--new-p code) " new"))))
     (concat (propertize (or folder "") 'face 'shadow)
-            (propertize (file-name-nondirectory path) 'face 'overlook-repo-file)
+            (propertize (concat (file-name-nondirectory (directory-file-name path))
+                                (if (directory-name-p path) "/" ""))
+                        'face 'overlook-repo-file)
             (overlook-repo--counts added removed)
             (if state (propertize state 'face 'shadow) ""))))
 
@@ -431,7 +433,9 @@ path of its folder.  Folders go first, each kind by name."
     (dolist (file files)
       (let* ((path (if prefix (file-relative-name (car file) prefix) (car file)))
              (folder (car (split-string path "/"))))
-        (if (string-search "/" path)
+        ;; Git gives a nested repo as one entry ending in a slash, even with
+        ;; -uall: a leaf, not a folder.
+        (if (string-match-p "/." path)
             (push file (alist-get folder folders nil nil #'equal))
           (push (list file) leaves))))
     (append
