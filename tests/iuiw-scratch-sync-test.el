@@ -58,3 +58,29 @@
   (let ((iuiw-sync-directory "/nonexistent/iuiw-sync/"))
     (should (iuiw-scratch-sync--skip-save))
     (should-not (iuiw-scratch-sync--skip-save "/tmp/x"))))
+
+(ert-deftest iuiw-scratch-sync-mode-line-states ()
+  (iuiw-scratch-sync-test--with-repo
+    (let ((iuiw-scratch-sync-mode t)
+          (iuiw-scratch-sync--pending nil)
+          (iuiw-scratch-sync--error nil)
+          (iuiw-sync--running nil))
+      (cl-flet ((state () (string-trim (substring-no-properties
+                                        (or (iuiw-scratch-sync-mode-line) "")))))
+        (should (equal (state) "unsaved"))
+        (set-buffer-modified-p nil)
+        (should (equal (state) "synced"))
+        (setq iuiw-scratch-sync--pending t)
+        (should (equal (state) "unpushed"))
+        (setq iuiw-scratch-sync--error "git push: denied")
+        (should (equal (state) "sync failed"))
+        (with-temp-buffer
+          (should-not (iuiw-scratch-sync-mode-line)))))))
+
+(ert-deftest iuiw-scratch-sync-unpushed-follows-git ()
+  (iuiw-scratch-sync-test--with-repo
+    (let ((default-directory iuiw-sync-directory))
+      (call-process "git" nil nil nil "init" "-q")
+      (should-not (iuiw-scratch-sync--unpushed-p))
+      (persistent-scratch-save)
+      (should (iuiw-scratch-sync--unpushed-p)))))
