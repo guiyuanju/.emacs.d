@@ -119,6 +119,15 @@ Not while this machine has unsaved scratch changes."
       (make-directory (file-name-directory file) t)
       (copy-file iuiw-scratch-sync--old-file file))))
 
+;;;###autoload
+(defun iuiw-scratch-sync-now ()
+  "Save the scratch buffers, then sync the sync repository right away."
+  (interactive)
+  (when iuiw-scratch-sync-mode
+    (persistent-scratch-save))
+  (iuiw-sync (lambda (err)
+               (message "emacs-sync: %s" (or err "synced")))))
+
 ;;; Mode line
 
 (defun iuiw-scratch-sync-mode-line ()

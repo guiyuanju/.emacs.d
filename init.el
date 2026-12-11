@@ -711,7 +711,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "TAB n"   '(iuiw-workspace-new-project :which-key "new project")
     "TAB c"   '(iuiw-workspace-clone-repo :which-key "clone repo")
     "TAB r"   '(iuiw-workspace-restore-repos :which-key "restore repos")
-    "TAB s"   '(iuiw-workspace-sync :which-key "sync workspace & emacs")
+    "TAB s"   '(iuiw-workspace-sync :which-key "sync workspace, emacs & scratch")
     "TAB p"   '(iuiw-workspace-visit-project-md :which-key "project.md")
     "TAB t"   '(iuiw-scratch-new :which-key "new temp project")
     "TAB T"   '(iuiw-scratch-open :which-key "open temp project")
@@ -1071,7 +1071,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
 ;; *scratch* 存在共享仓库里，几台 Mac 共用；恢复和自动保存也由它开启。
 (use-package iuiw-scratch-sync
   :ensure nil
-  :hook (elpaca-after-init . iuiw-scratch-sync-mode))
+  :hook (elpaca-after-init . iuiw-scratch-sync-mode)
+  :config
+  ;; SPC TAB s 同步 workspace 时，*scratch* 和共享仓库一起同步。
+  (advice-add 'iuiw-workspace-sync :after #'iuiw-scratch-sync-now))
 
 (use-package dired
   :ensure nil
