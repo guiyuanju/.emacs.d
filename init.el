@@ -1060,7 +1060,16 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
 ;;; Files and Git
 
 (use-package persistent-scratch
-  :hook (elpaca-after-init . persistent-scratch-setup-default))
+  :defer t
+  :custom
+  ;; 只存内容：光标每台机器不同，存了每次自动保存都多一个提交。
+  (persistent-scratch-what-to-save '(major-mode))
+  (persistent-scratch-autosave-interval '(idle . 30)))
+
+;; *scratch* 存在共享仓库里，几台 Mac 共用；恢复和自动保存也由它开启。
+(use-package iuiw-scratch-sync
+  :ensure nil
+  :hook (elpaca-after-init . iuiw-scratch-sync-mode))
 
 (use-package dired
   :ensure nil
