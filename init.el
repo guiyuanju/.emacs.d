@@ -711,6 +711,9 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "TAB r"   '(iuiw-workspace-restore-repos :which-key "restore repos")
     "TAB s"   '(iuiw-workspace-sync :which-key "sync workspace & emacs")
     "TAB p"   '(iuiw-workspace-visit-project-md :which-key "project.md")
+    "TAB t"   '(iuiw-scratch-new :which-key "new temp project")
+    "TAB T"   '(iuiw-scratch-open :which-key "open temp project")
+    "TAB S"   '(iuiw-scratch-save :which-key "save temp project")
     "TAB w"   '(iuiw-workspace-cycle-filter :which-key "filter workspace")
     "TAB j"   '(:ignore t :which-key "jira")
     "TAB j j" '(iuiw-jira-browse :which-key "open ticket")
@@ -1030,6 +1033,14 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (iuiw-workspace-project-roots '(("emacs" . "~/.emacs.d/")))
   :config
   (iuiw-workspace-dashboard-mode 1))
+
+;; 临时项目：重启后不恢复它的 tab，看板上就消失。
+(use-package iuiw-scratch
+  :ensure nil
+  :after iuiw-workspace
+  :demand t
+  :config
+  (setq iuiw-tabspaces-restore-predicate #'iuiw-scratch-restored-p))
 
 ;; 有 .overlook 的项目文件夹连同其中所有 clone 算一个 project；启动时就要生效，不等看板加载。
 (use-package overlook-markers
@@ -1652,11 +1663,11 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (overlook-side 'left)
   (overlook-width 0.26)
   (overlook-agent-root-function #'iuiw-workspace-agent-root)
-  (overlook-project-root #'iuiw-workspace-overlook-root)
+  (overlook-project-root #'iuiw-scratch-overlook-root)
   (overlook-repo-folders #'iuiw-workspace-overlook-folders)
   (overlook-repo-folder-display 'mark)
   (overlook-repo-ignored (list (locate-user-emacs-file "sync/")))
-  (overlook-project-annotation #'iuiw-workspace-overlook-annotation)
+  (overlook-project-annotation #'iuiw-scratch-overlook-annotation)
   (overlook-project-filter #'iuiw-workspace-overlook-shown-p)
   (overlook-project-priority-function #'iuiw-workspace-overlook-priority)
   (overlook-show-empty-projects #'iuiw-workspace-overlook-ongoing-p)

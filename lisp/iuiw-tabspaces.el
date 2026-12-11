@@ -3,6 +3,7 @@
 ;;; Commentary:
 ;; 启动时把第一个 tab 命名为 main，恢复上次保存的 tab，回到最近用过的那个。
 ;; 只有这个 tab 立即打开文件；其余 tab 先建空的，第一次切过去时才打开文件、摆回布局。
+;; `iuiw-tabspaces-restore-predicate' 否掉的 tab 不恢复。
 
 ;;; Code:
 
@@ -11,6 +12,10 @@
 (require 'tabspaces)
 
 (defvar overlook-project-switch-times)
+
+(defvar iuiw-tabspaces-restore-predicate nil
+  "Function of a saved tab name, nil to leave that tab out at startup.
+Nil restores every tab.")
 
 (defvar iuiw-tabspaces--pending nil
   "Session entries (RECORDS NAME WINDOW-STATE) of tabs not restored yet.")
@@ -127,7 +132,11 @@ first visit."
   (when (file-exists-p tabspaces-session-file)
     (tabspaces--load-session-file tabspaces-session-file)
     ;; 看板由 overlook 自己显示；存下的看板会和已有的叠成两个。
-    (let* ((entries (mapcar #'iuiw-tabspaces--without-side-windows tabspaces--session-list))
+    (let* ((entries (mapcar #'iuiw-tabspaces--without-side-windows
+                            (if iuiw-tabspaces-restore-predicate
+                                (seq-filter (lambda (e) (funcall iuiw-tabspaces-restore-predicate (cadr e)))
+                                            tabspaces--session-list)
+                              tabspaces--session-list)))
            (names (mapcar #'cadr entries))
            (target (or (iuiw-tabspaces--most-recent names) (car (last names))))
            ;; 恢复时逐个访问 tab，overlook 会把每次访问记成切换。
