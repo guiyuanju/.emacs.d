@@ -84,3 +84,12 @@
       (should-not (iuiw-scratch-sync--unpushed-p))
       (persistent-scratch-save)
       (should (iuiw-scratch-sync--unpushed-p)))))
+
+(ert-deftest iuiw-scratch-sync-now-saves-first ()
+  (iuiw-scratch-sync-test--with-repo
+    (let ((iuiw-scratch-sync-mode t) synced)
+      (cl-letf (((symbol-function 'iuiw-sync)
+                 (lambda (&optional _cb) (setq synced (file-exists-p persistent-scratch-save-file)))))
+        (iuiw-scratch-sync-now)
+        (should synced)
+        (should-not (buffer-modified-p))))))
