@@ -76,6 +76,8 @@
                 mode-line-modified
                 " "
                 mode-line-buffer-identification
+                ;; *scratch* 是否已同步到共享仓库；变量没定义时不显示。
+                (iuiw-scratch-sync-mode iuiw-scratch-sync-mode-line)
                 "  "
                 mode-line-position
                 "  "

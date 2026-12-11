@@ -19,6 +19,12 @@
   "Save file contents as last written or restored here.
 A sync that leaves the file different has brought another machine's version.")
 
+(defvar iuiw-scratch-sync--pending nil
+  "Non-nil while saved scratch changes have not reached the remote.")
+
+(defvar iuiw-scratch-sync--error nil
+  "Message of the last failed sync, or nil.")
+
 (defconst iuiw-scratch-sync--old-file (locate-user-emacs-file ".persistent-scratch")
   "Where persistent-scratch saved before the file moved into the sync repository.")
 
@@ -45,8 +51,10 @@ Writing into a missing clone directory would stop the clone."
   (unless file
     (let ((now (iuiw-scratch-sync--contents)))
       (unless (equal now iuiw-scratch-sync--seen)
-        (setq iuiw-scratch-sync--seen now)
-        (iuiw-sync-schedule-push)))))
+        (setq iuiw-scratch-sync--seen now
+              iuiw-scratch-sync--pending t)
+        (iuiw-sync-schedule-push)
+        (force-mode-line-update t)))))
 
 (defun iuiw-scratch-sync--modified-p ()
   "Non-nil when a scratch buffer has changes not yet saved."
@@ -70,9 +78,23 @@ Writing into a missing clone directory would stop the clone."
         (dolist (wp points)
           (set-window-point (car wp) (min (cdr wp) (point-max))))))))
 
+(defun iuiw-scratch-sync--unpushed-p ()
+  "Non-nil when scratch/ has changes not committed, or commits not pushed.
+A save during a sync can miss that sync's commit, so ask git."
+  (let ((default-directory iuiw-sync-directory))
+    (with-temp-buffer
+      (or (not (zerop (call-process "git" nil t nil "status" "--porcelain" "-b" "--" "scratch")))
+          (progn (goto-char (point-min))
+                 (or (re-search-forward "^## .*\\[ahead " (line-end-position) t)
+                     (progn (forward-line 1) (not (eobp)))))))))
+
 (defun iuiw-scratch-sync--after-sync (err)
   "Take another machine's scratch after a sync without ERR.
 Not while this machine has unsaved scratch changes."
+  (setq iuiw-scratch-sync--error err
+        iuiw-scratch-sync--pending (and (file-directory-p iuiw-sync-directory)
+                                        (iuiw-scratch-sync--unpushed-p)))
+  (force-mode-line-update t)
   (unless err
     (let ((now (iuiw-scratch-sync--contents)))
       (when (and now (not (equal now iuiw-scratch-sync--seen))
@@ -97,6 +119,31 @@ Not while this machine has unsaved scratch changes."
       (make-directory (file-name-directory file) t)
       (copy-file iuiw-scratch-sync--old-file file))))
 
+;;; Mode line
+
+(defun iuiw-scratch-sync-mode-line ()
+  "Sync state of a scratch buffer for the mode line, nil elsewhere."
+  (when (and iuiw-scratch-sync-mode
+             (funcall persistent-scratch-scratch-buffer-p-function))
+    (pcase-let ((`(,text ,face ,help)
+                 (cond
+                  ((not (file-directory-p iuiw-sync-directory))
+                   '("no sync" error "The sync repository is not cloned yet."))
+                  ((buffer-modified-p)
+                   '("unsaved" warning "Saved after 30 idle seconds, then pushed."))
+                  ((bound-and-true-p iuiw-sync--running)
+                   '("syncing" shadow "Pushing and pulling the sync repository."))
+                  (iuiw-scratch-sync--error
+                   `("sync failed" error ,iuiw-scratch-sync--error))
+                  (iuiw-scratch-sync--pending
+                   '("unpushed" warning "Saved; pushed after 2 idle minutes."))
+                  (t '("synced" success "Same as the sync repository on GitHub.")))))
+      (concat "  " (propertize text 'face face 'help-echo help)))))
+
+(defvar iuiw-scratch-sync-mode-line '(:eval (iuiw-scratch-sync-mode-line))
+  "Mode line construct showing the sync state of *scratch*.")
+(put 'iuiw-scratch-sync-mode-line 'risky-local-variable t)
+
 ;;;###autoload
 (define-minor-mode iuiw-scratch-sync-mode
   "Keep the *scratch* buffer in the sync repository and restore it from there."
@@ -108,7 +155,9 @@ Not while this machine has unsaved scratch changes."
         (let ((dir (file-name-directory persistent-scratch-save-file)))
           (when (file-directory-p iuiw-sync-directory)
             (make-directory dir t)))
-        (setq iuiw-scratch-sync--seen (iuiw-scratch-sync--contents))
+        (setq iuiw-scratch-sync--seen (iuiw-scratch-sync--contents)
+              iuiw-scratch-sync--pending (and (file-directory-p iuiw-sync-directory)
+                                              (iuiw-scratch-sync--unpushed-p)))
         (advice-add 'persistent-scratch-save :before-until #'iuiw-scratch-sync--skip-save)
         (advice-add 'persistent-scratch-save :after #'iuiw-scratch-sync--after-save)
         (add-hook 'iuiw-sync-after-functions #'iuiw-scratch-sync--after-sync)
