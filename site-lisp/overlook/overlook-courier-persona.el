@@ -47,6 +47,7 @@
 ;;   memory: off             keeps no memory, as for an agent that cannot write files
 ;;   briefing: off           tells the agent nothing; it starts idle
 ;;   multiple: on            may run in several agents at once
+;;   active: off             left out everywhere, as if it had no folder
 ;;   ---
 ;;
 ;; The rest, its role, rules and any background, is the persona's
@@ -72,7 +73,7 @@
 
 (defconst overlook-courier-persona-fields
   '(engine effort directory description avatar personality tone memory briefing multiple
-    backend model tools)
+    active backend model tools)
   "Fields persona.md's front matter may set.
 backend, model and tools are for the engines in
 `overlook-courier-persona-engines'.")
@@ -93,6 +94,15 @@ engines start on its next.")
   "Non-nil when NAME may name a persona."
   (string-match-p "\\`[a-z0-9][a-z0-9_-]*\\'" name))
 
+(defun overlook-courier-persona--active-p (folder)
+  "Non-nil unless the persona.md in FOLDER turns it off with active."
+  (not (member (plist-get (overlook-courier-persona--parse
+                           (with-temp-buffer
+                             (insert-file-contents (expand-file-name "persona.md" folder))
+                             (buffer-string)))
+                          :active)
+               '("off" "no" "false"))))
+
 (defun overlook-courier-persona--folders ()
   "Alist of each persona's name to its folder; the first directory wins a name."
   (let (folders)
@@ -100,7 +110,8 @@ engines start on its next.")
       (when (file-directory-p directory)
         (dolist (file (directory-files directory t))
           (when (and (overlook-courier-persona-name-p (file-name-nondirectory file))
-                     (file-exists-p (expand-file-name "persona.md" file)))
+                     (file-exists-p (expand-file-name "persona.md" file))
+                     (overlook-courier-persona--active-p file))
             (unless (assoc (file-name-nondirectory file) folders)
               (push (cons (file-name-nondirectory file) (file-name-as-directory file))
                     folders))))))

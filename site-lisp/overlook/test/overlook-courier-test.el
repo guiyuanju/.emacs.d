@@ -393,6 +393,13 @@
         (should-not (string-search "Tone:" briefing))
         (should (string-search "[Short reports](short.md)" briefing))))))
 
+(ert-deftest overlook-courier-persona-left-out-when-not-active ()
+  (overlook-courier-test-with-personas '()
+    (with-temp-file (expand-file-name "personas/reviewer/persona.md" root)
+      (insert "---\nengine: codex\nactive: off   # paused\n---\n"))
+    (should-not (overlook-courier-persona-names))
+    (should-not (overlook-courier-persona "reviewer"))))
+
 (ert-deftest overlook-courier-persona-without-memory ()
   (overlook-courier-test-with-personas '()
     (let ((persona (append '(:memory "off") (overlook-courier-persona "reviewer"))))
