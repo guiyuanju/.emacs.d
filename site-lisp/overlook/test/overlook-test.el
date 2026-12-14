@@ -1999,6 +1999,23 @@ Agents are listed; usage and repos are not."
       (when agent (kill-buffer agent))
       (delete-directory root t))))
 
+(ert-deftest overlook-agent-worktree-command-starts-in-a-folder-without-git ()
+  (let* ((root (file-name-as-directory (make-temp-file "overlook-empty" t)))
+         (default-directory root)
+         (started nil) (agent nil)
+         (overlook-agent-start-function
+          (lambda (name dir &rest _)
+            (setq started (list name dir) agent (overlook-test--agent "c")))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'overlook-current-project) #'ignore)
+                  ((symbol-function 'overlook-show-elsewhere) #'ignore)
+                  ((symbol-function 'completing-read)
+                   (lambda (&rest _) (error "Asked for a branch"))))
+          (call-interactively (overlook-agent-worktree-command "claude"))
+          (should (equal started (list "claude" root))))
+      (when agent (kill-buffer agent))
+      (delete-directory root t))))
+
 (ert-deftest overlook-agent-reference-quotes-lines ()
   (with-temp-buffer
     (insert "one\ntwo\nthree\n")
