@@ -745,8 +745,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "as" '(iuiw-assistant-summarize :which-key "summarize")
     "ar" '(iuiw-assistant-run :which-key "assistant task")
     "aj" '(overlook-courier-gptel-ask :which-key "ask jp")
-    "ah" '(overlook-persona-converse-toggle :which-key "toggle chat")
-    "aH" '(overlook-persona-converse :which-key "new chat")
 
     "b"  '(:ignore t :which-key "buffer")
     "bb" '(consult-buffer :which-key "switch")
@@ -1724,9 +1722,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (require 'overlook-agent-worktree)
   (require 'overlook-agent-diff)
   (add-hook 'overlook-agent-worktree-task-functions #'iuiw-workspace-worktree-task)
-  (overlook-add-hint "SPC a w" "agent in a new worktree of this project")
-  (overlook-add-hint "SPC a c/x/i" "Claude / Codex / Pi in a new worktree of this project")
-  (overlook-add-hint "SPC a h/H" "toggle the latest chat / new chat, C-u to pick its engine")
+  ;; 不要看板末尾的 Keys 段。
+  (remove-hook 'overlook-sections #'overlook--hints-section)
   (overlook-tabspaces-mode 1)
   (overlook-repo-mode 1)
   (add-hook 'overlook-projects-mark-functions #'iuiw-workspace-overlook-mark)
