@@ -1532,6 +1532,11 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (denote-journal-directory (expand-file-name "journal/" denote-directory))
   (denote-journal-title-format "%Y-%m-%d"))
 
+;; overlook 的 Projects 上面显示当天的 journal（Goal 段）。
+(use-package iuiw-goal
+  :ensure nil
+  :hook (elpaca-after-init . iuiw-goal-mode))
+
 (use-package consult-denote
   :commands (consult-denote-find consult-denote-grep consult-denote-mode))
 
@@ -1690,6 +1695,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
                             iuiw-daily-section-work-report
                             overlook-usage--section
                             overlook-agent-courier--personas-section
+                            iuiw-goal--section
                             overlook--projects-section
                             iuiw-workspace--inbox-section))
   (overlook-agent-shell-ignore-function #'iuiw-assistant-shell-p)
