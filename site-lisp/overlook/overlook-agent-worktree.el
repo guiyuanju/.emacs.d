@@ -42,20 +42,22 @@ Each is called with the row's id and returns nil or a plist:
   :project  the project the task belongs to, else the row's;
   :branch   a branch name to offer;
   :prompt   a function of the agent's root giving its prompt, left unsent;
-  :started  a function called with the branch once the agent started.")
+  :started  a function called with the branch once the agent started in one.")
 
 (defun overlook-agent-worktree-read-branch (dir &optional initial)
   "Read a branch of project DIR for an agent, starting with INITIAL.
-Offered are those of its main checkout and those a worktree can check out."
-  (let* ((repo (car (or (overlook-worktree-repos dir) (user-error "No Git repo in %s" dir))))
-         (main (seq-filter (lambda (branch) (overlook-worktree-main-checkout-p dir branch))
+Offered are those of its main checkout and those a worktree can check out.
+Without a Git repo in DIR, such as a new empty project, read nothing and
+return nil: the agent then starts in DIR itself."
+  (when-let* ((repo (car (overlook-worktree-repos dir))))
+    (let* ((main (seq-filter (lambda (branch) (overlook-worktree-main-checkout-p dir branch))
                            (overlook-worktree--refs repo "refs/heads")))
-         (branch (string-trim (completing-read "Branch: "
-                                               (delete-dups
-                                                (append main (overlook-worktree-free-branches dir)))
-                                               nil nil initial))))
-    (when (string-empty-p branch) (user-error "No branch given"))
-    branch))
+           (branch (string-trim (completing-read "Branch: "
+                                                 (delete-dups
+                                                  (append main (overlook-worktree-free-branches dir)))
+                                                 nil nil initial))))
+      (when (string-empty-p branch) (user-error "No branch given"))
+      branch)))
 
 (defun overlook-agent-worktree--start-in (project root name)
   "Start agent NAME in ROOT as one of PROJECT, and return its buffer.
@@ -67,10 +69,10 @@ Its frontend may offer to resume a past session there."
 (defun overlook-agent-worktree-start (project dir branch name &optional prompt)
   "Start agent NAME in the worktree of project DIR for BRANCH, made if missing.
 A new branch starts at the remote's default branch.  A branch of DIR's
-main checkout has the agent start there instead.  The agent belongs to
-PROJECT; PROMPT, a function of its root, gives text left unsent at its
-prompt.  Shows the agent and returns its buffer."
-  (let* ((path (if (overlook-worktree-main-checkout-p dir branch)
+main checkout, or nil, has the agent start in DIR instead.  The agent
+belongs to PROJECT; PROMPT, a function of its root, gives text left
+unsent at its prompt.  Shows the agent and returns its buffer."
+  (let* ((path (if (or (null branch) (overlook-worktree-main-checkout-p dir branch))
                    (file-name-as-directory (expand-file-name dir))
                  (overlook-worktree-add dir branch 'default)))
          (buffer (overlook-agent-worktree--start-in project path name)))
@@ -135,7 +137,7 @@ prompt.  Shows the agent and returns its buffer."
          (name (overlook-agent-read-name))
          (branch (overlook-agent-worktree-read-branch dir (plist-get task :branch))))
     (prog1 (overlook-agent-worktree-start project dir branch name (plist-get task :prompt))
-      (when-let* ((started (plist-get task :started)))
+      (when-let* ((started (and branch (plist-get task :started))))
         (with-demoted-errors "After starting the agent: %S" (funcall started branch))))))
 
 (defun overlook-agent-worktree-agent-at-point ()
