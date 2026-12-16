@@ -157,6 +157,18 @@ and exits non-zero on failure."
          (kill-buffer buffer)))))
   host)
 
+(defvar iuiw-deepseek-api-key nil
+  "The DeepSeek API key once `iuiw-auth-deepseek-key' has read it, or nil.")
+
+;; 读到后留在内存里，不随 auth-source 缓存过期：定时任务也用它，不该每次都要 Touch ID。
+(defun iuiw-auth-deepseek-key ()
+  "Return the DeepSeek API key, read from `auth-sources' once per session."
+  (or iuiw-deepseek-api-key
+      (setq iuiw-deepseek-api-key
+            (auth-source-pick-first-password
+             :host "api.deepseek.com" :user "apikey"))
+      (user-error "No DeepSeek key: add `machine api.deepseek.com login apikey password KEY' to authinfo")))
+
 (defun iuiw-auth--label (entry)
   "Return a completion label for auth-source ENTRY."
   (let ((user (plist-get entry :user))

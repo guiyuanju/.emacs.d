@@ -40,5 +40,14 @@
                                      :type 'quit))
                   'quit)))))
 
+(ert-deftest iuiw-auth-deepseek-key-reads-once ()
+  (let ((iuiw-deepseek-api-key nil)
+        (reads 0))
+    (cl-letf (((symbol-function 'auth-source-pick-first-password)
+               (lambda (&rest _) (cl-incf reads) "test-key")))
+      (should (equal (iuiw-auth-deepseek-key) "test-key"))
+      (should (equal (iuiw-auth-deepseek-key) "test-key"))
+      (should (= reads 1)))))
+
 (provide 'iuiw-auth-test)
 ;;; iuiw-auth-test.el ends here

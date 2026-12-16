@@ -409,6 +409,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 只列当前 tab 的 buffer；consult-buffer 里按 o 看其他 tab 的。
   (consult-buffer-list-function #'tabspaces-local-buffer-list)
   :config
+  ;; 预览会解密一次，真正打开时又解密一次，要按两次指纹；.gpg 默认已排除。
+  (add-to-list 'consult-preview-excluded-files "\\.age\\'")
   (consult-customize consult-ripgrep iuiw-search-repo :initial (thing-at-point 'symbol t)))
 
 (use-package embark
@@ -980,17 +982,21 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
 
 ;;; Passwords
 
-;; 密钥在 Secure Enclave 里，每次解密要 Touch ID；没有备份，换机或抹掉芯片后文件解不开。
+;; 密钥在 Secure Enclave 里，每次解密要 Touch ID。同时加密给一把离线备用密钥，换机或
+;; 抹掉芯片后用它解开；这里只有它的公钥。
 (use-package age
   :demand t
   :custom
   (age-program (executable-find "age"))
   (age-default-identity (expand-file-name "~/.config/age/se-identity.txt"))
-  ;; 公钥取自 identity 文件里的注释，每台机器的密钥不同。
+  ;; 本机公钥取自 identity 文件里的注释，每台机器的密钥不同。
   (age-default-recipient
    (with-temp-buffer
      (ignore-errors (insert-file-contents "~/.config/age/se-identity.txt"))
-     (and (re-search-forward "^# public key: \\(.+\\)$" nil t) (match-string 1))))
+     (and (re-search-forward "^# public key: \\(.+\\)$" nil t)
+          (cons (match-string 1)
+                (let ((backup (expand-file-name "~/.config/age/backup-recipient.txt")))
+                  (and (file-exists-p backup) (list backup)))))))
   :config
   (age-file-enable))
 
@@ -1698,7 +1704,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
                             iuiw-workspace--inbox-section))
   (overlook-agent-shell-ignore-function #'iuiw-assistant-shell-p)
   (overlook-usage-file (expand-file-name "claude-usage.json" iuiw-state-directory))
-  ;; DeepSeek 的 key 在 local.el 里，elfeed 的总结也用它。
+  ;; 只用本次会话里已读过的 key，后台刷新余额不触发 Touch ID；读到之前不显示这一行。
   (overlook-usage-deepseek-api-key (lambda () (bound-and-true-p iuiw-deepseek-api-key)))
   (overlook-usage-deepseek-state-file (expand-file-name "deepseek-spending.json" iuiw-state-directory))
   (overlook-agent-saved-file (expand-file-name "overlook-agents.eld" iuiw-state-directory))
