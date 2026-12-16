@@ -78,6 +78,14 @@ Each folder also keeps the registry entry it was installed from, as agent.json."
   :type 'directory
   :group 'overlook)
 
+(defcustom overlook-agent-update-ignore nil
+  "Names the check never offers, as they appear in its prompt.
+That is an npm package's last path part, a cask, an Emacs package or an
+ACP registry id, such as \"antigravity-acp\".  An ignored ACP binary
+that is installed is still used."
+  :type '(repeat string)
+  :group 'overlook)
+
 (defconst overlook-agent-update-acp-registry
   "https://raw.githubusercontent.com/agentclientprotocol/registry/main/%s/agent.json"
   "URL of an ACP registry entry, given the agent's id.")
@@ -115,7 +123,9 @@ check could stack a second prompt and a second, colliding install.")
   "Account for one finished probe, and offer the findings once none are left."
   (setq overlook-agent-update--pending (1- overlook-agent-update--pending))
   (when (zerop overlook-agent-update--pending)
-    (let ((findings (sort overlook-agent-update--findings
+    (let ((findings (sort (seq-remove (lambda (finding)
+                                        (member (cadr finding) overlook-agent-update-ignore))
+                                      overlook-agent-update--findings)
                           (lambda (a b) (string< (cadr a) (cadr b))))))
       (setq overlook-agent-update--findings nil)
       (cond (findings (overlook-agent-update--offer findings))
