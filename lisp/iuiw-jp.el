@@ -11,8 +11,7 @@
 (require 'gptel)
 (require 'gptel-openai-extras)
 (require 'iuiw-jp-list)
-
-(defvar iuiw-deepseek-api-key)
+(require 'iuiw-auth)
 
 (defcustom iuiw-jp-search-limit 1500
   "Most characters of search results handed to the model."
@@ -98,15 +97,8 @@ processes would contend for the repository's git index."
          (:name "tags" :type string :description "Comma-separated, starting with the JLPT level N5-N1, estimated for words outside the JLPT lists")
          (:name "reading" :type string :optional t :description "Reading in kana, for words")))
 
-(defun iuiw-jp--deepseek-key ()
-  "The DeepSeek API key from local.el, auth-source or the environment."
-  (or (bound-and-true-p iuiw-deepseek-api-key)
-      (ignore-errors (gptel-api-key-from-auth-source "api.deepseek.com"))
-      (getenv "DEEPSEEK_API_KEY")
-      (user-error "No DeepSeek key: set iuiw-deepseek-api-key in local.el")))
-
 (unless (ignore-errors (gptel-get-backend "DeepSeek"))
-  (gptel-make-deepseek "DeepSeek" :key #'iuiw-jp--deepseek-key))
+  (gptel-make-deepseek "DeepSeek" :key #'iuiw-auth-deepseek-key))
 
 (provide 'iuiw-jp)
 ;;; iuiw-jp.el ends here

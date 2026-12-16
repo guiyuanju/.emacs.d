@@ -16,13 +16,12 @@
 (require 'elfeed-show)
 (require 'elfeed-search)
 (require 'elfeed-link)
+(require 'iuiw-auth)
 (require 'iuiw-layout)
 
 (declare-function eww-readable-dom "eww")
 (declare-function gptel-make-deepseek "gptel-openai-extras")
 (declare-function gptel-request "gptel-request")
-(declare-function gptel-api-key-from-auth-source "gptel-request")
-(declare-function exec-path-from-shell-getenvs "exec-path-from-shell")
 (declare-function evil-define-key* "evil-core")
 (declare-function org-open-at-point "org")
 (defvar gptel-backend)
@@ -142,28 +141,16 @@ TEXT is read from OUTPUT-FILE when given, else from stdout."
 (defvar iuiw-elfeed-ai--deepseek nil
   "The gptel DeepSeek backend, created on first use.")
 
-(defvar iuiw-deepseek-api-key)
-
-(defun iuiw-elfeed-ai--deepseek-key ()
-  "Return the DeepSeek API key from local.el, auth-source or the login shell."
-  (or (bound-and-true-p iuiw-deepseek-api-key)
-      (ignore-errors (gptel-api-key-from-auth-source "api.deepseek.com"))
-      (getenv "DEEPSEEK_API_KEY")
-      (and (require 'exec-path-from-shell nil t)
-           (cdr (assoc "DEEPSEEK_API_KEY"
-                       (exec-path-from-shell-getenvs '("DEEPSEEK_API_KEY")))))
-      (user-error "No DeepSeek key: set iuiw-deepseek-api-key in local.el")))
-
 (defun iuiw-elfeed-ai--gptel (model input callback &optional on-chunk)
   "Send INPUT to DeepSeek MODEL through gptel, then call CALLBACK.
 With ON-CHUNK, stream and call it with each piece of text as it arrives."
   (require 'gptel)
-  (iuiw-elfeed-ai--deepseek-key)
+  (iuiw-auth-deepseek-key)
   (let* ((gptel-backend
           (or iuiw-elfeed-ai--deepseek
               (setq iuiw-elfeed-ai--deepseek
                     (gptel-make-deepseek
-                     "DeepSeek" :key #'iuiw-elfeed-ai--deepseek-key
+                     "DeepSeek" :key #'iuiw-auth-deepseek-key
                      :curl-args (lambda ()
                                   (list "--max-time"
                                         (number-to-string iuiw-elfeed-ai-timeout)))))))
