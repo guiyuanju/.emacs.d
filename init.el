@@ -1616,6 +1616,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :autoload overlook-agent-update-acp-use
   :custom
   (overlook-agent-update-acp-directory (expand-file-name "acp/" iuiw-state-directory))
+  ;; Antigravity 的自动更新老是出错，不再提示；已装的照常用。
+  (overlook-agent-update-ignore '("antigravity-acp"))
   :init
   ;; 每天排一次空闲 30 秒后的检查。
   (run-with-timer 0 (* 24 60 60) #'run-with-idle-timer 30 nil #'overlook-agent-update-check))
