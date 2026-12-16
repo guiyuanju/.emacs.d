@@ -7,8 +7,12 @@
 ;;
 ;; - X 自己的快捷键只在页面有系统焦点时响应，从 Emacs 选中窗口时没有，派发
 ;;   合成按键不可靠，所以按键直接操作页面，见「Keys」一节。
-;; - 发推框是 contenteditable；在 Emacs 里写的帖子用合成的 paste 事件填进去：
-;;   页面没有焦点时 `execCommand' 不生效，X 的编辑器却接受 paste。
+;; - 页面上几乎没有 data-testid，靠结构、`data-engagement-action' 和 id 后缀认元素：
+;;   帖子是 main 里的 article（引用的帖子是嵌在里面的 article），时间线上外面
+;;   包着带 data-href 的 [role=article]；时间链接的 id 以 -time 结尾，正文以 -text
+;;   结尾，单条帖子页的主帖两者都没有。
+;; - 发推框是 React 管的 textarea；在 Emacs 里写的帖子用原生 value setter 写入再派发
+;;   input 事件，直接赋值 React 不认，发帖按钮不会启用。
 ;; - X 的主题存在 night_mode cookie 里，加载时读；改它再刷新就跟上 Emacs。
 
 ;;; Code:
@@ -40,18 +44,18 @@
 ;;; Page
 
 (defconst iuiw-x--css-always
-  "[data-testid=DMDrawer]{display:none!important}
-article.iuiw-current{box-shadow:inset 3px 0 0 #1d9bf0}
-[data-testid=cellInnerDiv]:has(article):not(:has(a[href*=\"/status/\"] time)){display:none!important}"
+  ".iuiw-current{box-shadow:inset 3px 0 0 #1d9bf0}
+main li:has(> [role=article]):not(:has(a[id$=\"-time\"])){height:1px!important;overflow:hidden!important;visibility:hidden!important}"
   "CSS always applied.
-The messages drawer covers posts, and g m opens messages; the selected
-post gets a bar on its left.  Ads go: they are the posts with no
-timestamp, labeled 广告 or Ad.")
+The selected post gets a bar on its left.  Ads go: they are the
+timeline posts with no timestamp link.  A post's own page shows the
+post without [role=article], so it stays.  The timeline is a virtual
+list that places items by measured height and takes a 0 height as
+unmeasured, leaving the estimated 250px blank, so an ad keeps 1px.")
 
 (defconst iuiw-x--css-hide-nav
-  "header[role=banner]{display:none!important}
-main[role=main]{align-items:center!important}"
-  "CSS hiding the left column and centering the timeline in a wide window.")
+  "[data-app-frame-nav]{display:none!important}"
+  "CSS hiding the left column; the page centers the timeline itself.")
 
 (defun iuiw-x--session ()
   "The xwidget of the X session."
@@ -107,23 +111,29 @@ not stick."
 ;; X 自己的快捷键只在页面有系统焦点时响应，从 Emacs 选中窗口时页面没有焦点，
 ;; 所以这里直接操作页面：自己移动选中的帖子，点帖子里的按钮和导航链接。
 ;; 左栏隐藏时链接仍在 DOM 里，click() 照样触发 X 的路由。
+;; 帖子的按钮按 data-engagement-action 找，aria-label 带着计数且随语言变。
 ;; 时间线上的多图是横向 scroll-snap 轮播，翻页按钮的 aria-label 随语言变（上一个／下一步），
 ;; 所以 xSlide 直接滚容器；第一张前面有和正文对齐的留白，按它对齐。
 
 (defconst iuiw-x--page-lib
   (concat
-   "const W = {
-  posts: () => [...document.querySelectorAll('[data-testid=primaryColumn] article')],
-  header: () => { const h = document.querySelector('[data-testid=primaryColumn] > div > div');
-    return h && getComputedStyle(h).position == 'sticky' ? h.getBoundingClientRect().bottom : 0; },
-  key: (p) => p.querySelector('a[href*=\"/status/\"] time')?.closest('a').getAttribute('href'),
-  column: () => document.querySelector('[data-testid=primaryColumn]'),
+   "const xTime = (p) => [...p.querySelectorAll('a[href*=\"/status/\"]:not([aria-hidden])')]
+  .find(a => a.closest('article') == p && (a.id.endsWith('-time')
+    || /^\\/\\w+\\/status\\/\\d+$/.test(a.getAttribute('href')) && a.innerText.trim()));
+const W = {
+  posts: () => [...document.querySelectorAll('main article')]
+    .filter(p => !p.parentElement.closest('article') && getComputedStyle(p).visibility != 'hidden'),
+  header: () => Math.max(0, ...[...document.querySelectorAll('main [data-top-chrome]')]
+    .map(h => h.getBoundingClientRect().bottom)),
+  key: (p) => p.closest('[data-href]')?.dataset.href || xTime(p)?.getAttribute('href'),
+  column: () => document.querySelector('main'),
   color: '#1d9bf0'};
-const xBox = () => { const bs = [...document.querySelectorAll(
-    '[data-testid^=tweetTextarea_][contenteditable=true]')];
-  return bs.filter(b => b.closest('#layers')).pop() || bs.pop(); };
+const xMedia = '[data-engagement-action=media], button[aria-label=查看媒体], button[aria-label=\"View media\"], video';
+const xAct = (name) => wClick('[data-engagement-action=' + name + '] button, button[data-engagement-action=' + name + ']', wCurrent());
+const xBox = () => { const bs = [...document.querySelectorAll('textarea')].filter(b => b.getClientRects().length);
+  return bs.filter(b => b.closest('[role=dialog]')).pop() || bs.pop(); };
 const xSlide = (dir) => {
-  let s = wCurrent()?.querySelector('[data-testid=tweetPhoto], [data-testid=videoComponent]');
+  let s = wCurrent()?.querySelector(xMedia);
   while (s && !getComputedStyle(s).scrollSnapType.startsWith('x')) s = s.parentElement;
   if (!s) return false;
   const l = s.getBoundingClientRect().left, xs = [...s.children].map(c => c.getBoundingClientRect().left - l),
@@ -164,23 +174,22 @@ Text boxes get focus instead.  ESC or C-g cancels."
   (iuiw-webapp-hint (iuiw-x--session)))
 
 (iuiw-x--defkey like "Like or unlike the selected post."
-  "wClick('[data-testid=like],[data-testid=unlike]', wCurrent());")
+  "xAct('like');")
 (iuiw-x--defkey reply "Reply to the selected post; c writes the reply in Emacs."
-  "wClick('[data-testid=reply]', wCurrent());")
+  "xAct('reply');")
 (iuiw-x--defkey repost "Repost or quote the selected post; X asks which."
-  "wClick('[data-testid=retweet],[data-testid=unretweet]', wCurrent());")
+  "xAct('retweet');")
 (iuiw-x--defkey bookmark "Bookmark the selected post, or remove the bookmark."
-  "wClick('[data-testid=bookmark],[data-testid=removeBookmark]', wCurrent());")
+  "xAct('bookmark');")
 (iuiw-x--defkey open "Open the selected post, else the topmost one on screen.
 Click its timestamp link; ads have none, so click the post itself.
 On the post's own page, open its first photo or video instead."
   "const p = wCurrent(); if (!p) return;
-   const m = p.querySelector('[data-testid=tweetPhoto], [data-testid=videoComponent]');
+   const m = p.querySelector(xMedia);
    if (m && wKey(p) == location.pathname) return (m.closest('a') || m).click();
-   const t = p.querySelector('a[href*=\"/status/\"] time');
-   (t ? t.closest('a') : p).click();")
+   (xTime(p) || p).click();")
 (iuiw-x--defkey photo "Open the selected post's first photo or video."
-  "wClick('[data-testid=tweetPhoto], [data-testid=videoComponent]', wCurrent());")
+  "const m = wCurrent()?.querySelector(xMedia); if (m) (m.closest('a') || m).click();")
 (iuiw-x--defkey photo-next "Show the next photo.
 In the photo viewer, or among the selected post's photos."
   "if (/\\/photo\\//.test(location.pathname))
@@ -195,15 +204,14 @@ In the photo viewer, or among the selected post's photos."
 That is a post's \"Show more\" or a page's \"Show more replies\"."
   "const shown = (e) => { const r = e.getBoundingClientRect();
      return r.height > 0 && r.bottom > wHeader() && r.top < window.innerHeight; };
-   const own = wCurrent()?.querySelector('[data-testid=tweet-text-show-more-link]');
-   const any = [...document.querySelectorAll('[data-testid=tweet-text-show-more-link], [role=button]')]
-     .filter(shown).find(e => e.matches('[data-testid=tweet-text-show-more-link]')
-                              || /^(显示更多|Show more|Show additional)/.test(e.innerText.trim()));
+   const more = (e) => /^(显示更多|Show more|Show additional)/.test(e.innerText.trim());
+   const own = [...(wCurrent()?.querySelectorAll('button') || [])].find(more);
+   const any = [...document.querySelectorAll('main button, main [role=button]')].filter(shown).find(more);
    (own || any)?.click();")
 (iuiw-x--defkey new-post "Write a new post in X's own box."
-  "wClick('[data-testid=SideNav_NewTweet_Button]');")
+  "wClick('a[href=\"/compose/post\"]');")
 (iuiw-x--defkey load-new "Go to the top and load new posts."
-  "window.scrollTo(0, 0); wClick('[data-testid=AppTabBar_Home_Link]');")
+  "window.scrollTo(0, 0); wClick('nav a[href=\"/home\"]');")
 
 (defmacro iuiw-x--defplace (name desc selector path)
   "Define iuiw-x-goto-NAME going to DESC.
@@ -213,13 +221,12 @@ Click the link matching SELECTOR when present, else load PATH."
               (if selector (format "wClick(%s)" (json-encode selector)) "false")
               (json-encode (or path "/home")))))
 
-(iuiw-x--defplace home "home timeline" "[data-testid=AppTabBar_Home_Link]" "/home")
-(iuiw-x--defplace explore "Explore" "[data-testid=AppTabBar_Explore_Link]" "/explore")
-(iuiw-x--defplace notifications "notifications"
-  "[data-testid=AppTabBar_Notifications_Link]" "/notifications")
+(iuiw-x--defplace home "home timeline" "nav a[href=\"/home\"]" "/home")
+(iuiw-x--defplace explore "Explore" "nav a[href=\"/explore\"]" "/explore")
+(iuiw-x--defplace notifications "notifications" "nav a[href=\"/notifications\"]" "/notifications")
 (iuiw-x--defplace mentions "mentions" nil "/notifications/mentions")
-(iuiw-x--defplace messages "messages" "[data-testid=AppTabBar_DirectMessage_Link]" "/i/chat")
-(iuiw-x--defplace profile "your profile" "[data-testid=AppTabBar_Profile_Link]" nil)
+(iuiw-x--defplace messages "messages" "nav a[href=\"/i/chat\"]" "/i/chat")
+(iuiw-x--defplace profile "your profile" "nav a[aria-label=个人资料], nav a[aria-label=Profile]" nil)
 (iuiw-x--defplace bookmarks "bookmarks" nil "/i/bookmarks")
 (iuiw-x--defplace lists "your lists" nil "/i/lists")
 (iuiw-x--defplace settings "settings" nil "/settings")
@@ -240,8 +247,8 @@ Click the link matching SELECTOR when present, else load PATH."
   (interactive)
   (iuiw-x--js
    (format "(() => { %s
-  const t = wCurrent()?.querySelector('a[href*=\"/status/\"] time');
-  return t ? t.closest('a').href : location.href; })()" iuiw-x--page-lib)
+  const p = wCurrent(), k = p && wKey(p);
+  return k ? location.origin + k : location.href; })()" iuiw-x--page-lib)
    (lambda (url)
      (kill-new url)
      (message "%s" url))))
@@ -253,7 +260,7 @@ quoted post's text comes after the post's own, so the first is taken."
   (interactive)
   (iuiw-x--js
    (format "(() => { %s
-  const t = wCurrent()?.querySelector('[data-testid=tweetText]');
+  const t = wCurrent()?.querySelector('div[dir=auto][lang]:has([id$=\"-text\"]), [id$=\"-text\"], div[dir=auto][lang]');
   if (!t) return null;
   const c = t.cloneNode(true);
   c.querySelectorAll('img[alt]').forEach(i => i.replaceWith(i.alt));
@@ -363,8 +370,8 @@ page, or else a new post."
 
 (defun iuiw-x-compose--put (post)
   "Put the compose buffer's text into X's post box; with POST, post it.
-A synthetic paste: X's editor takes it without the page having focus,
-which `execCommand' needs."
+The box is a React textarea: the native value setter and an input
+event make React take the text and enable the post button."
   (let ((text (string-trim (buffer-string)))
         (buffer (current-buffer)))
     (when (string-empty-p text) (user-error "Nothing to post"))
@@ -372,12 +379,13 @@ which `execCommand' needs."
      (format "(() => { %s
   const box = xBox();
   if (!box) return 'none';
-  const data = new DataTransfer();
-  data.setData('text/plain', %s);
-  box.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    .call(box, box.value + %s);
+  box.dispatchEvent(new Event('input', {bubbles: true}));
   if (%s) setTimeout(() => {
-    const root = box.closest('#layers') || document;
-    wClick('[data-testid=tweetButton],[data-testid=tweetButtonInline]', root);
+    let c = box;
+    while (c && !c.querySelector('button.bg-btn-primary')) c = c.parentElement;
+    [...(c || document).querySelectorAll('button.bg-btn-primary')].pop()?.click();
   }, 500);
   return 'ok'; })()"
              iuiw-x--page-lib (json-encode text) (if post "true" "false"))
