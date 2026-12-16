@@ -19,4 +19,24 @@
                  (npm "gone" "not installed" "gone")
                  (npm "broken" "broken" "broken")))))))
 
+(ert-deftest overlook-agent-update-test-ignore ()
+  "Ignored names are left out of the offer; with nothing else left, nothing is offered."
+  (let ((overlook-agent-update-ignore '("antigravity-acp"))
+        (overlook-agent-update--busy t)
+        (overlook-agent-update--verbose nil)
+        offered)
+    (cl-letf (((symbol-function 'overlook-agent-update--offer)
+               (lambda (findings) (setq offered findings))))
+      (let ((overlook-agent-update--pending 1)
+            (overlook-agent-update--findings
+             '((acp "antigravity-acp" "1.0→1.1" nil) (npm "codex-acp" "1→2" "x"))))
+        (overlook-agent-update--settle)
+        (should (equal offered '((npm "codex-acp" "1→2" "x")))))
+      (setq offered nil)
+      (let ((overlook-agent-update--pending 1)
+            (overlook-agent-update--findings '((acp "antigravity-acp" "1.0→1.1" nil))))
+        (overlook-agent-update--settle)
+        (should-not offered)
+        (should-not overlook-agent-update--busy)))))
+
 ;;; overlook-agent-update-test.el ends here

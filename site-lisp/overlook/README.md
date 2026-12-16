@@ -460,6 +460,8 @@ authenticate with its own storage.
 ;; binaries and agent-shell (elpaca), checked once a day when idle.
 (run-with-timer 0 (* 24 60 60) #'run-with-idle-timer 30 nil #'overlook-agent-update-check)
 (with-eval-after-load 'agent-shell (overlook-agent-update-acp-use)) ; use the installed binaries
+;; Never offer these, keeping what is installed.
+(setopt overlook-agent-update-ignore '("antigravity-acp"))
 ;; Offer to let Codex read the CLAUDE.md the other agents read.
 (setopt overlook-agent-rules-file "~/projects/CLAUDE.md")
 (add-hook 'overlook-mode-hook #'overlook-agent-rules-check-once)
