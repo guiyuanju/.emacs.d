@@ -1336,7 +1336,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
 (use-package eglot
   :ensure nil
   :hook ((go-ts-mode haskell-mode lua-mode lua-ts-mode rust-ts-mode
-          swift-mode java-mode java-ts-mode python-mode python-ts-mode)
+          swift-mode java-mode java-ts-mode python-mode python-ts-mode
+          clojure-ts-mode clojure-ts-clojurescript-mode clojure-ts-clojurec-mode)
          . eglot-ensure)
   :init
   (setq read-process-output-max (* 4 1024 1024))
@@ -1390,6 +1391,18 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :mode ("\\.hs\\'" "\\.lhs\\'")
   :custom
   (haskell-process-type 'cabal-repl))
+
+;; CIDER depends on clojure-mode, whose autoloads also claim .clj files; the
+;; remap keeps clojure-ts-mode whichever entry wins in auto-mode-alist.
+(use-package clojure-ts-mode
+  :init
+  (dolist (pair '((clojure-mode . clojure-ts-mode)
+                  (clojurescript-mode . clojure-ts-clojurescript-mode)
+                  (clojurec-mode . clojure-ts-clojurec-mode)))
+    (add-to-list 'major-mode-remap-alist pair)))
+
+(use-package cider
+  :commands (cider-jack-in cider-jack-in-clj cider-jack-in-cljs cider-connect))
 
 (use-package swift-mode
   :mode "\\.swift\\'"
