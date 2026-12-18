@@ -324,6 +324,34 @@ each environment gathered says how many were gathered so far."
           (should (cdr overlook-agent-turn))
           (should (equal (overlook-agent-brief buffer) "The build passed.")))))))
 
+(ert-deftest overlook-agent-shell-idle-compaction-is-no-turn ()
+  (overlook-agent-shell-test-with-shell 'claude-code
+    (overlook-agent-shell--track)
+    (let ((overlook-agent-notify nil)
+          (overlook-projects-function #'ignore)
+          (busy nil)
+          (started 0))
+      (cl-flet ((compact (status)
+                  (overlook-agent-shell--on-event
+                   `((:event . tool-call-update)
+                     (:data (:tool-call-id . "c1")
+                            (:tool-call (:title . "Compact conversation") (:status . ,status))
+                            (:meta (claudeCode (toolName . "compact"))))))))
+        (let ((overlook-agent-turn-start-hook (list (lambda () (cl-incf started)))))
+          (cl-letf (((symbol-function 'shell-maker-busy) (lambda () busy)))
+            (compact "in_progress")
+            (compact "completed")
+            (should (eq overlook-agent-status 'idle))
+            (should-not overlook-agent-turn)
+            (should (= started 0))
+            (should-not (overlook-agent-brief buffer))
+            ;; Compacting within a prompt is part of its turn.
+            (setq busy t)
+            (overlook-agent-shell--on-event '((:event . input-submitted)))
+            (compact "in_progress")
+            (should (eq overlook-agent-status 'working))
+            (should (= started 1))))))))
+
 (ert-deftest overlook-agent-shell-startup-failure-has-a-fallback-message ()
   (overlook-agent-shell-test-with-shell 'claude-code
     (let ((overlook-agent-notify nil))
