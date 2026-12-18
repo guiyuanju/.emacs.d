@@ -495,7 +495,23 @@ Prefers its description, as the title of a shell command is the command."
 
 ;;; Events
 
+(defun overlook-agent-shell--idle-compaction-p (event)
+  "Non-nil when EVENT is a compaction the agent runs with no prompt in flight."
+  (and (eq (map-elt event :event) 'tool-call-update)
+       (equal (map-nested-elt event '(:data :meta claudeCode toolName)) "compact")
+       (not (shell-maker-busy))))
+
 (defun overlook-agent-shell--on-event (event)
+  "Track `agent-shell' EVENT and report it to `overlook-agent-report'."
+  ;; claude-agent-acp sends itself /compact before an idle session's prompt
+  ;; cache expires.  Nobody waits on that, and nothing ends it as a turn: the
+  ;; command has no echo, so the usage with a cost that ends turns the agent
+  ;; began itself never comes.
+  (unless (overlook-agent-shell--idle-compaction-p event)
+    (overlook-agent-shell--track-event event))
+  (overlook-agent-shell--forward event))
+
+(defun overlook-agent-shell--track-event (event)
   "Track `agent-shell' EVENT and report it to `overlook-agent-report'."
   (pcase (map-elt event :event)
     ('input-submitted
@@ -544,8 +560,7 @@ Prefers its description, as the title of a shell command is the command."
     ('error
      (setq overlook-agent-error
            (or (map-nested-elt event '(:data :message)) "Agent request failed"))
-     (overlook-agent-report 'failed)))
-  (overlook-agent-shell--forward event))
+     (overlook-agent-report 'failed))))
 
 (defun overlook-agent-shell--image (block)
   "ACP image content BLOCK as (:data BASE64 :mime TYPE) or (:file F), or nil."
