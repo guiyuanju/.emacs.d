@@ -113,7 +113,9 @@ not stick."
 ;; 左栏隐藏时链接仍在 DOM 里，click() 照样触发 X 的路由。
 ;; 帖子的按钮按 data-engagement-action 找，aria-label 带着计数且随语言变。
 ;; 时间线上的多图是横向 scroll-snap 轮播，翻页按钮的 aria-label 随语言变（上一个／下一步），
-;; 所以 xSlide 直接滚容器；第一张前面有和正文对齐的留白，按它对齐。
+;; 所以 xSlide 直接滚容器。图片是 snap-center、容器有 scroll-padding，滚到别的位置会被
+;; mandatory snap 拉回最近的吸附点（半张、往回滚），所以按 snap-align 算出吸附点再滚；
+;; 平滑滚动没停时连按，从上次的目标算起。
 
 (defconst iuiw-x--page-lib
   (concat
@@ -136,10 +138,17 @@ const xSlide = (dir) => {
   let s = wCurrent()?.querySelector(xMedia);
   while (s && !getComputedStyle(s).scrollSnapType.startsWith('x')) s = s.parentElement;
   if (!s) return false;
-  const l = s.getBoundingClientRect().left, xs = [...s.children].map(c => c.getBoundingClientRect().left - l),
-        pad = xs[0] + s.scrollLeft,
-        x = dir > 0 ? xs.find(x => x > pad + 2) : xs.filter(x => x < pad - 2).pop();
-  if (x !== undefined) s.scrollBy({left: x - pad, behavior: 'smooth'});
+  const cs = getComputedStyle(s), l = s.getBoundingClientRect().left + s.clientLeft - s.scrollLeft,
+        pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0,
+        port = s.clientWidth - pl - pr, max = s.scrollWidth - s.clientWidth;
+  const xs = [...s.children].map(c => { const r = c.getBoundingClientRect(),
+          a = getComputedStyle(c).scrollSnapAlign.split(' ').pop(), x = r.left - l;
+        return Math.round(Math.min(max, Math.max(0,
+          a == 'center' ? x + r.width / 2 - pl - port / 2 : a == 'end' ? x + r.width - pl - port : x - pl))); })
+    .filter((x, i, a) => a.indexOf(x) == i).sort((a, b) => a - b);
+  const at = Math.abs(s.scrollLeft - (s.iuiwTo ?? -99)) > 2 && s.iuiwAt > Date.now() - 600 ? s.iuiwTo : s.scrollLeft,
+        x = dir > 0 ? xs.find(x => x > at + 2) : xs.filter(x => x < at - 2).pop();
+  if (x !== undefined) { s.iuiwTo = x; s.iuiwAt = Date.now(); s.scrollTo({left: x, behavior: 'smooth'}); }
   return true; };
 "
    iuiw-webapp-nav-js)
