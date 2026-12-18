@@ -1603,6 +1603,15 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (advice-add 'agent-shell-elicitation--link-custom-answers :filter-args
               #'iuiw-agent-shell--mark-other-fields))
 
+;; agent 回复里的 ```d2 代码块显示成图片，并让 agent 画图用 d2 而不是 mermaid。
+(use-package iuiw-agent-shell-d2
+  :ensure nil
+  :after agent-shell
+  :demand t
+  :config
+  (add-hook 'agent-shell-markdown-render-functions #'iuiw-agent-shell-d2-render)
+  (setq agent-shell-system-prompt iuiw-agent-shell-d2-system-prompt))
+
 ;; overlook 第一次打开时检查本机 agent 能否读到 workspace 规则。
 (use-package overlook-agent-rules
   :ensure nil
