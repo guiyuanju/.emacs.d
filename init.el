@@ -659,6 +659,11 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     (add-hook 'consult-after-jump-hook #'pulsar-reveal-entry))
   (pulsar-global-mode 1))
 
+(use-package winpulse
+  :ensure (:host github :repo "xenodium/winpulse")
+  :config
+  (winpulse-mode 1))
+
 ;; 离开 insert 时经 macism 切到英文输入法；只保留这一项，不轮询系统输入法。
 (use-package sis
   :after evil
