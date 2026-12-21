@@ -527,7 +527,7 @@ The digest stays on the side."
                 "\n")
         (setq body (point-marker))
         (insert "生成中…\n")))
-    (display-buffer buf iuiw-layout-main-action)
+    (iuiw-layout-display buf 'main)
     (let ((started nil))
       (cl-flet ((write (text &optional replace)
                   (when (buffer-live-p buf)

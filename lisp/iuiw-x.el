@@ -18,6 +18,7 @@
 ;;; Code:
 
 (require 'iuiw-webapp)
+(require 'iuiw-layout)
 (declare-function evil-define-key* "evil-core")
 (declare-function evil-insert-state "evil-states")
 (declare-function evil-get-auxiliary-keymap "evil-core")
@@ -373,8 +374,7 @@ page, or else a new post."
   (let ((buffer (get-buffer-create "*X compose*")))
     (with-current-buffer buffer
       (unless (derived-mode-p 'iuiw-x-compose-mode) (iuiw-x-compose-mode)))
-    (select-window (display-buffer buffer '((display-buffer-in-side-window)
-                                            (side . bottom) (window-height . 8))))
+    (select-window (iuiw-layout-display buffer 'popup '((window-height . 8))))
     (when (fboundp 'evil-insert-state) (evil-insert-state))))
 
 (defun iuiw-x-compose--put (post)
