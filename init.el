@@ -1707,7 +1707,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :hook (overlook-mode . pulsar-mode)
   :custom
   (overlook-side 'left)
-  (overlook-width 0.26)
+  (overlook-width 0.21)
   (overlook-agent-root-function #'iuiw-workspace-agent-root)
   (overlook-project-root #'iuiw-scratch-overlook-root)
   (overlook-repo-folders #'iuiw-workspace-overlook-folders)
