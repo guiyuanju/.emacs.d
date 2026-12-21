@@ -616,20 +616,56 @@ each environment gathered says how many were gathered so far."
                  (lambda (text)
                    (should-not draft)
                    (push (list 'submit text) events)))
-                ((symbol-function 'agent-shell--prompt-queue-enqueue)
-                 (lambda (&rest args) (push (list 'queue (plist-get args :prompt)) events))))
+                ((symbol-function 'shell-maker-busy) (lambda () t))
+                ((symbol-function 'agent-shell-prompt-queue)
+                 (lambda (prompt) (push (list 'queue prompt) events))))
         (overlook-agent-shell--resume-submit "continue")
         (should (equal (nreverse events)
                        '((submit "continue") (queue "my draft\nsecond line"))))))))
 
 (ert-deftest overlook-agent-shell-resume-preserves-draft-on-submit-error ()
-  (let (queued)
+  (let (restored)
     (cl-letf (((symbol-function 'agent-shell--take-prompt-input) (lambda () "draft"))
               ((symbol-function 'overlook-agent-shell--submit) (lambda (_) (error "Failed")))
-              ((symbol-function 'agent-shell--prompt-queue-enqueue)
-               (lambda (&rest args) (setq queued (plist-get args :prompt)))))
+              ((symbol-function 'shell-maker-busy) (lambda () nil))
+              ((symbol-function 'agent-shell-prompt-queue)
+               (lambda (_) (error "Draft sent instead of restored")))
+              ((symbol-function 'overlook-agent-shell--insert)
+               (lambda (text) (setq restored text))))
       (should-error (overlook-agent-shell--resume-submit "continue"))
-      (should (equal queued "draft")))))
+      (should (equal restored "draft")))))
+
+;; agent-shell's notification hook reaches tracked shells and claims nothing.
+(ert-deftest overlook-agent-shell-incoming-notification-reaches-tracked-shells ()
+  (let ((tracked (generate-new-buffer " tracked"))
+        (untracked (generate-new-buffer " untracked"))
+        seen)
+    (unwind-protect
+        (progn
+          (with-current-buffer tracked
+            (setq-local overlook-agent-identity '((agent . "claude"))))
+          (cl-letf (((symbol-function 'overlook-agent-shell--on-notification)
+                     (lambda (notification) (push (cons (current-buffer) notification) seen))))
+            (should-not (overlook-agent-shell--incoming-notification
+                         `((:state (:buffer . ,tracked)) (:acp-notification . n1))))
+            (should-not (overlook-agent-shell--incoming-notification
+                         `((:state (:buffer . ,untracked)) (:acp-notification . n2)))))
+          (should (equal seen (list (cons tracked 'n1)))))
+      (kill-buffer tracked)
+      (kill-buffer untracked))))
+
+;; overlook saves agents itself, so agent-shell's restore stays off.
+(ert-deftest overlook-agent-shell-mode-turns-off-agent-shells-restore ()
+  (let ((was overlook-agent-shell-mode))
+    (unwind-protect
+        (progn
+          (overlook-agent-shell-mode 1)
+          (should (advice-member-p #'ignore 'agent-shell--save-sessions))
+          (should (advice-member-p #'ignore 'agent-shell--offer-saved-sessions))
+          (should-not (agent-shell--offer-saved-sessions))
+          (overlook-agent-shell-mode -1)
+          (should-not (advice-member-p #'ignore 'agent-shell--save-sessions)))
+      (overlook-agent-shell-mode (if was 1 -1)))))
 
 ;; Agents are picked with agent-shell's picker, preferred ones first, the first preselected.
 (ert-deftest overlook-agent-shell-read-name-uses-agent-shells-picker ()

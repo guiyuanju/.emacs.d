@@ -130,7 +130,9 @@ returning updates it. New projects append and closed projects disappear.
 - **A saved agent**: `claude saved`, dimmed, with its title and how long
   ago its last turn was.  Each agent running when Emacs quits is saved,
   in `overlook-agent-saved-file`; `RET` resumes its session where it left
-  off, minus a turn cut short.
+  off, minus a turn cut short.  This replaces agent-shell's own
+  `agent-shell-restore-all-sessions`, which `overlook-agent-shell-mode`
+  turns off so that no session is resumed twice.
 - **A fork**, made with `agent-shell-fork`: under the agent it came from,
   after `└`, when both are under the same project; otherwise marked
   `fork`.  `overlook-agent-forks-file` keeps the tree across restarts.
