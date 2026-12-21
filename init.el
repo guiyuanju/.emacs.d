@@ -194,6 +194,11 @@
     (require 'elpaca)
     (elpaca-generate-autoloads "elpaca" repo)
     (let ((load-source-file-function nil)) (load "./elpaca-autoloads"))))
+;; agent 用的包在运行中只 fetch，合并和重编留到这里，赶在 elpaca 登记它们之前。
+(autoload 'overlook-agent-update-apply-pending
+  (expand-file-name "site-lisp/overlook/overlook-agent-update" user-emacs-directory))
+(when (file-exists-p (locate-user-emacs-file "overlook-elpaca-pending.eld"))
+  (overlook-agent-update-apply-pending))
 (add-hook 'after-init-hook #'elpaca-process-queues)
 (elpaca `(,@elpaca-order))
 (elpaca elpaca-use-package
