@@ -325,10 +325,11 @@ code opens in xwidget do not navigate the session away."
     (xwidget-webkit-current-session)))
 
 (defun iuiw-webapp-show (buffer)
-  "Show session BUFFER in the right side window and select it.
-Hidden webviews are in no window, so their user agent is set here."
+  "Show session BUFFER in the right side window, as aside, and select it.
+It goes along on tab switches there.  Hidden webviews are in no window,
+so their user agent is set here."
   (select-window (or (get-buffer-window buffer)
-                     (display-buffer buffer iuiw-layout-right-action)))
+                     (iuiw-layout-display buffer 'aside)))
   (iuiw-webapp-apply-user-agent))
 
 (defun iuiw-webapp-toggle (buffer show)
@@ -337,45 +338,6 @@ Hidden webviews are in no window, so their user agent is set here."
     (if (eq window (selected-window))
         (delete-window window)
       (funcall show))))
-
-;;; Across tabs
-
-;; 每个 tab（tabspaces）有自己的窗口布局，切过去右侧的网页 app 就没了。这里记下
-;; 最后显示着的 app，切 tab 后在新 tab 的右侧显示它；已经关掉（或右侧换成了
-;; 别的）就把新 tab 里残留的也关掉。切 tab 时先运行 post-select 函数，窗口变化
-;; 函数在之后的重绘才运行，所以记下的状态不会先被新 tab 的布局冲掉。
-
-(defvar iuiw-webapp--shown nil
-  "The web app session buffer last shown in the frame, or nil when none is.")
-
-(defvar iuiw-tabspaces--inhibit)
-
-(defun iuiw-webapp--app-windows (frame)
-  "FRAME's windows showing a web app session."
-  (seq-filter (lambda (window)
-                (buffer-local-value 'iuiw-webapp--app (window-buffer window)))
-              (window-list frame 'nomini)))
-
-(defun iuiw-webapp-track-shown (frame)
-  "Note which web app FRAME shows.  For `window-buffer-change-functions'."
-  (when (eq frame (selected-frame))
-    (setq iuiw-webapp--shown
-          (when-let* ((window (car (iuiw-webapp--app-windows frame))))
-            (window-buffer window)))))
-
-(defun iuiw-webapp-follow-tab (&rest _)
-  "Show the web app shown before the tab switch, or close stale ones.
-For `tab-bar-tab-post-select-functions'.  Not while tabspaces visits
-tabs to save them, so saved layouts stay as they were."
-  (unless (bound-and-true-p iuiw-tabspaces--inhibit)
-    (let ((shown (and (buffer-live-p iuiw-webapp--shown) iuiw-webapp--shown)))
-      (dolist (window (iuiw-webapp--app-windows nil))
-        (unless (eq (window-buffer window) shown)
-          (ignore-errors (delete-window window))))
-      (when (and shown (not (get-buffer-window shown)))
-        (let ((selected (selected-window)))
-          (display-buffer shown iuiw-layout-right-action)
-          (select-window selected))))))
 
 ;;; Out of sight
 

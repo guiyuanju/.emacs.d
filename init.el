@@ -346,10 +346,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :after xwidget
   :config
   (add-hook 'window-selection-change-functions #'iuiw-webapp-english-input)
-  ;; 切 tab 时右侧的 X、Instagram、YouTube 跟过去；在 tabspaces 恢复布局、overlook 之后。
-  (add-hook 'window-buffer-change-functions #'iuiw-webapp-track-shown)
-  (add-hook 'window-buffer-change-functions #'iuiw-webapp-pause-hidden)
-  (add-hook 'tab-bar-tab-post-select-functions #'iuiw-webapp-follow-tab 90))
+  ;; 切 tab 时右侧的 X、Instagram、YouTube 跟过去由 iuiw-layout 的 aside 负责。
+  (add-hook 'window-buffer-change-functions #'iuiw-webapp-pause-hidden))
 
 ;; Separate windows with background-colored space instead of lines.
 (use-package spacious-padding
@@ -869,10 +867,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "of" '(iuiw-reveal-in-finder :which-key "reveal in Finder")
     "ok" '(iuiw-auth-copy-password :which-key "copy password")
     "oo" '(totp-auth :which-key "OTP")
-    "op" '(popper-toggle :which-key "popup")
+    "op" '(iuiw-layout-popup-toggle :which-key "popup")
     "or" '(elfeed :which-key "RSS (elfeed)")
     "oR" '(elfeed-update :which-key "update RSS")
-    "oP" '(popper-cycle :which-key "next popup")
+    "oP" '(iuiw-layout-popup-cycle :which-key "next popup")
     "ot" '(iuiw-ghostel-toggle :which-key "terminal")
 
     "p"  '(:ignore t :which-key "project")
@@ -930,47 +928,28 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
 
 ;;; Popups and terminal
 
-;; 主区放 agent 或代码，side window 里打开的文件替换主区，不切开它。
-;; s-h 左 side、s-l 右 side、s-j 底部、s-k 主区；没显示的区域先打开（overlook、diff、popper）。
+;; 窗口按用途分配（main、dashboard、bound、aside、popup、focus），见 iuiw-layout 的注释；
+;; 哪些 buffer 进哪个用途在 `iuiw-layout-rules'。
+;; s-h 左 side、s-l 右 side、s-j 底部、s-k 主区；没显示的区域先打开（overlook、diff、底部弹窗）。
+;; C-` 开关底部弹窗，M-` 换下一个。
 (use-package iuiw-layout
   :ensure nil
   :demand t
-  :bind (("s-h" . iuiw-layout-goto-left)
+  :bind (("C-`" . iuiw-layout-popup-toggle)
+         ("M-`" . iuiw-layout-popup-cycle)
+         ("s-h" . iuiw-layout-goto-left)
          ("s-l" . iuiw-layout-goto-right)
          ("s-j" . iuiw-layout-goto-bottom)
          ("s-k" . iuiw-layout-goto-main))
   :config
   ;; 每台 Mac 第一次启动时把「Hide Emacs」挪离 ⌘H，见函数注释。
   (when (featurep 'ns) (iuiw-layout-free-cmd-h))
-  (iuiw-layout-auto-hide-bottom-mode 1)
+  ;; 左右两条占满整个高度，底部只在它们之间，见 iuiw-layout 的注释。
+  (setq window-sides-vertical t)
   ;; C-w m / SPC w m：当前窗口独占 frame，再按一次恢复。
   (with-eval-after-load 'evil
     (keymap-set evil-window-map "m" #'iuiw-layout-maximize-toggle))
-  (add-to-list 'display-buffer-alist
-               '(iuiw-layout-file-from-side-p iuiw-layout-display-in-main))
-  ;; diff 都进右侧那个窗口，宽度一致：agent 的、看板上 RET 打开的（VC、Magit）。
-  (add-to-list 'display-buffer-alist
-               (cons '(or (derived-mode . diff-mode) (derived-mode . magit-diff-mode))
-                     iuiw-layout-right-action)))
-
-(use-package popper
-  :demand t
-  :bind (("C-`" . popper-toggle)
-         ("M-`" . popper-cycle))
-  :custom
-  (popper-reference-buffers
-   '("\\*Messages\\*" "\\*Warnings\\*" "\\*Backtrace\\*"
-     "\\*Async Shell Command\\*" "\\*eldoc\\*" "Output\\*$" "\\*quickrun\\*"
-     "\\*Compile-Log\\*" "\\*Flymake log\\*" "\\*agent update\\*"
-     help-mode apropos-mode occur-mode eshell-mode compilation-mode iuiw-assistant-result-mode
-     xref--xref-buffer-mode flymake-diagnostics-buffer-mode ghostel-mode))
-  (popper-window-height 0.35)
-  :init
-  (require 'project)
-  (setq popper-group-function #'popper-group-by-project)
-  :config
-  (popper-mode 1)
-  (popper-echo-mode 1))
+  (iuiw-layout-mode 1))
 
 (use-package ghostel
   :commands (ghostel ghostel-project ghostel-project-buffer-list))
@@ -1781,6 +1760,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (iuiw-workspace-check-sync)
   (overlook-agent-mode 1)
   (overlook-agent-shell-mode 1)
+  (setq overlook-agent-diff-display-action (iuiw-layout-action 'bound))
   (overlook-agent-diff-mode 1)
   (overlook-usage-mode 1)
   (overlook-agent-courier-mode 1)

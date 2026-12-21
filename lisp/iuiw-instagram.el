@@ -17,6 +17,7 @@
 ;;; Code:
 
 (require 'iuiw-webapp)
+(require 'iuiw-layout)
 
 (declare-function evil-define-key* "evil-core")
 (declare-function evil-insert-state "evil-states")
@@ -298,8 +299,7 @@ Opens the selected post's comments when no comment box shows."
   (let ((buffer (get-buffer-create "*Instagram comment*")))
     (with-current-buffer buffer
       (unless (derived-mode-p 'iuiw-instagram-compose-mode) (iuiw-instagram-compose-mode)))
-    (select-window (display-buffer buffer '((display-buffer-in-side-window)
-                                            (side . bottom) (window-height . 6))))
+    (select-window (iuiw-layout-display buffer 'popup '((window-height . 6))))
     (when (fboundp 'evil-insert-state) (evil-insert-state))))
 
 (defun iuiw-instagram-compose--put (post)

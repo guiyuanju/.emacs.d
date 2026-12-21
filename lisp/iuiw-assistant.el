@@ -48,7 +48,7 @@ work on the paragraph at point."
   "Languages offered for instructions with a %s, with their keys."
   :type '(repeat (list character string)))
 
-(defcustom iuiw-assistant-chat-display-action iuiw-layout-main-action
+(defcustom iuiw-assistant-chat-display-action (iuiw-layout-action 'main)
   "Display action of the chat shell."
   :type 'sexp)
 
@@ -195,7 +195,7 @@ See `iuiw-assistant-default-input'."
                (result (iuiw-assistant--result-buffer start end))
                (token nil))
     (deactivate-mark)
-    ;; popper 把它放在底部，见 init.el 的 `popper-reference-buffers'。
+    ;; 它是 popup，放在底部，见 `iuiw-layout-rules'。
     (display-buffer result)
     (setq iuiw-assistant--running t)
     (with-current-buffer shell

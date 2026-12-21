@@ -8,6 +8,7 @@
 ;;; Code:
 
 (require 'iuiw-daily)
+(require 'iuiw-layout)
 
 (declare-function iuiw-elfeed-sync--run-digest "iuiw-elfeed-sync")
 (declare-function iuiw-elfeed-ai-digest-mode "iuiw-elfeed-ai")
@@ -56,7 +57,7 @@
         (erase-buffer)
         (insert-file-contents file)
         (iuiw-elfeed-ai-digest-mode)))
-    (select-window (display-buffer buf iuiw-layout-main-action))))
+    (select-window (iuiw-layout-display buf 'main))))
 
 ;;;###autoload
 (defun iuiw-elfeed-digest-open ()
