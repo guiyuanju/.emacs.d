@@ -431,13 +431,14 @@ backend can stream; CALLBACK still gets the whole text."
         (`(,feed . ,rest) (and rest (cons feed (string-join rest "#"))))))))
 
 (defun iuiw-elfeed-ai-digest-browse ()
-  "Open the article of the link at point in the browser."
+  "Open the article of the link at point in the system's default browser.
+Not `browse-url', which opens it in eww."
   (interactive)
   (let* ((id (iuiw-elfeed-ai--link-id))
          (entry (and id (elfeed-db-get-entry id)))
          (url (cond (entry (elfeed-entry-link entry))
                     ((and id (string-match-p "\\`https?://" (cdr id))) (cdr id)))))
-    (cond (url (browse-url url))
+    (cond (url (browse-url-default-browser url))
           (id (user-error "No article URL for this entry"))
           (t (org-open-at-point)))))
 
