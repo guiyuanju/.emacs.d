@@ -961,7 +961,9 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (evil-ghostel-initial-state 'normal)
   :config
   (advice-add 'evil-ghostel-goto-input-position :override
-              #'iuiw-evil-ghostel-goto-input-position))
+              #'iuiw-evil-ghostel-goto-input-position)
+  ;; normal 下 q 收起终端窗口，终端还在，SPC ' 拿回来；终端里不录宏。
+  (evil-define-key* 'normal ghostel-mode-map "q" #'quit-window))
 
 ;; ghostel 收到 OSC 9/777 时经 alert 发出 macOS 通知。
 (use-package alert
