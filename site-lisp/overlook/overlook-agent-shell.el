@@ -48,6 +48,9 @@
 ;;   another agent in the same project.
 ;; - A permission request for an MCP tool lists every argument of the call;
 ;;   agent-shell shows them only when there is a single string one.
+;; - agent-shell's own saving and restoring of sessions across restarts is
+;;   off: overlook saves agents itself, with their project, and offers
+;;   each on the dashboard.  Both at once would resume a session twice.
 
 ;;; Code:
 
@@ -367,7 +370,7 @@ it leaves out are cleared, so the answer is exactly what VALUES says."
 
 (defun overlook-agent-shell--ready ()
   "Non-nil when the shell has a session, is idle and its prompt is empty."
-  (and (overlook-agent-shell--session)
+  (and (agent-shell-session-id)
        (not (shell-maker-busy))
        (string-empty-p (string-trim (or (agent-shell--prompt-input) "")))))
 
@@ -392,15 +395,19 @@ it leaves out are cleared, so the answer is exactly what VALUES says."
 
 (defun overlook-agent-shell--resume-ready ()
   "Non-nil when this shell can continue, even with draft input."
-  (and (overlook-agent-shell--session) (not (shell-maker-busy))))
+  (and (agent-shell-session-id) (not (shell-maker-busy))))
 
 (defun overlook-agent-shell--resume-submit (text)
-  "Submit TEXT, then queue any draft removed from the prompt."
+  "Submit TEXT, then queue any draft removed from the prompt.
+When TEXT could not be submitted, the draft goes back to the prompt rather
+than being sent in its place."
   (let ((draft (agent-shell--take-prompt-input)))
     (unwind-protect
         (overlook-agent-shell--submit text)
       (when (and draft (not (string-empty-p (string-trim draft))))
-        (agent-shell--prompt-queue-enqueue :prompt draft)))))
+        (if (shell-maker-busy)
+            (agent-shell-prompt-queue draft)
+          (overlook-agent-shell--insert draft))))))
 
 (defconst overlook-agent-shell--settings
   '(("model" "Model" "model") ("effort" "Effort" "thought_level"))
@@ -724,6 +731,15 @@ Each image is as `overlook-agent-shell--image' gives it."
                   (not (shell-maker-busy)))
          (overlook-agent-shell--on-event '((:event . turn-complete))))))))
 
+(defun overlook-agent-shell--incoming-notification (args)
+  "Pass the ACP notification in ARGS to a tracked shell, leaving it unclaimed."
+  (when-let* ((buffer (map-elt (map-elt args :state) :buffer))
+              ((buffer-live-p buffer))
+              ((buffer-local-value 'overlook-agent-identity buffer)))
+    (with-current-buffer buffer
+      (overlook-agent-shell--on-notification (map-elt args :acp-notification))))
+  nil)
+
 (defun overlook-agent-shell--insert (text)
   "Insert TEXT at this shell's prompt without submitting it."
   (agent-shell-insert :text text :shell-buffer (current-buffer) :no-focus t))
@@ -740,18 +756,11 @@ Each image is as `overlook-agent-shell--image' gives it."
   "A list holding the entries added to this shell's agent process.
 Nil until they are gathered, so that an empty environment is gathered once.")
 
-(defun overlook-agent-shell--session ()
-  "This shell's session id, or nil before it has one."
-  (map-nested-elt agent-shell--state '(:session :id)))
-
-(defun overlook-agent-shell--title ()
-  "This shell's session title: the agent's, else its first prompt."
-  (map-nested-elt agent-shell--state '(:session :title)))
-
 (defun overlook-agent-shell--rename (name)
-  "Rename this shell's buffer to NAME, keeping `shell-maker' pointed at it."
-  (rename-buffer name t)
-  (setq-local shell-maker--buffer-name-override (buffer-name)))
+  "Rename this shell's buffer to NAME.
+agent-shell takes a name it did not generate as fixed, so title changes
+leave it."
+  (rename-buffer name t))
 
 (defun overlook-agent-shell--forked-from ()
   "Session id `agent-shell-fork' forked this shell's session from, or nil."
@@ -810,12 +819,12 @@ Nil until they are gathered, so that an empty environment is gathered once.")
               (insert . overlook-agent-shell--insert)
               (context . overlook-agent-shell--context)
               (brief . overlook-agent-shell--brief)
-              (title . overlook-agent-shell--title)
+              (title . agent-shell-session-title)
               (rename . overlook-agent-shell--rename)
               (choices . overlook-agent-shell--choices)
               (form . overlook-agent-shell--form)
               (answer . overlook-agent-shell--answer)
-              (session . overlook-agent-shell--session)
+              (session . agent-shell-session-id)
               (forked-from . overlook-agent-shell--forked-from)
               (usage-row . overlook-agent-shell--usage-row)
               (submit . overlook-agent-shell--submit)
@@ -828,9 +837,6 @@ Nil until they are gathered, so that an empty environment is gathered once.")
               (transcript . overlook-agent-shell--transcript)
               (attach . overlook-agent-shell--attach)))
       (agent-shell-subscribe-to :shell-buffer buffer :on-event #'overlook-agent-shell--on-event)
-      (when-let* ((client (map-elt agent-shell--state :client)))
-        (acp-subscribe-to-notifications :client client :buffer buffer
-                                        :on-notification #'overlook-agent-shell--on-notification))
       (overlook-agent-register buffer (car origin)))))
 
 (defun overlook-agent-shell--carry-on (command &rest args)
@@ -989,6 +995,10 @@ other MCP calls asked for permission showing only their tool name."
         (add-hook 'overlook-usage-current-functions #'overlook-agent-shell--current-usage-p)
         (advice-add 'agent-shell-restart :around #'overlook-agent-shell--carry-on)
         (advice-add 'agent-shell-fork :around #'overlook-agent-shell--carry-on)
+        (advice-add 'agent-shell--save-sessions :override #'ignore)
+        (advice-add 'agent-shell--offer-saved-sessions :override #'ignore)
+        (add-hook 'agent-shell-incoming-notification-functions
+                  #'overlook-agent-shell--incoming-notification)
         (add-hook 'agent-shell-mode-hook #'overlook-agent-shell--track)
         (add-hook 'overlook-project-command-functions #'overlook-agent-shell--new-command)
         (setq overlook-agent-start-function #'overlook-agent-shell-start
@@ -1005,6 +1015,10 @@ other MCP calls asked for permission showing only their tool name."
     (remove-hook 'overlook-usage-current-functions #'overlook-agent-shell--current-usage-p)
     (advice-remove 'agent-shell-restart #'overlook-agent-shell--carry-on)
     (advice-remove 'agent-shell-fork #'overlook-agent-shell--carry-on)
+    (advice-remove 'agent-shell--save-sessions #'ignore)
+    (advice-remove 'agent-shell--offer-saved-sessions #'ignore)
+    (remove-hook 'agent-shell-incoming-notification-functions
+                 #'overlook-agent-shell--incoming-notification)
     (remove-hook 'agent-shell-mode-hook #'overlook-agent-shell--track)
     (remove-hook 'overlook-project-command-functions #'overlook-agent-shell--new-command)
     (setq overlook-agent-start-function nil
