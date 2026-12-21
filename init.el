@@ -1622,6 +1622,16 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (add-hook 'agent-shell-markdown-render-functions #'iuiw-agent-shell-d2-render)
   (setq agent-shell-system-prompt iuiw-agent-shell-d2-system-prompt))
 
+;; agent 在 session 窗口底部的画布上显示进度、表格、图表和提问；给 agent 的提示词追加在 d2 那段之后。
+;; 包要带上 bin/、skills/、assets/：agent 靠 bin/agent-ui 经 emacsclient 画图。
+(use-package agent-ui
+  :ensure (:host github :repo "smyrgeorge/agent-ui"
+           :files (:defaults "bin" "skills" "assets"))
+  :after agent-shell
+  :demand t
+  :config
+  (agent-ui-mode 1))
+
 ;; overlook 第一次打开时检查本机 agent 能否读到 workspace 规则。
 (use-package overlook-agent-rules
   :ensure nil
