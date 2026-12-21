@@ -22,7 +22,7 @@
       (evil-local-mode 1)
       (cl-letf (((symbol-function 'elfeed-db-get-entry)
                  (lambda (id) (should (equal id '("feed" . "entry"))) entry))
-                ((symbol-function 'browse-url) (lambda (url &rest _) (setq browsed url)))
+                ((symbol-function 'browse-url-default-browser) (lambda (url &rest _) (setq browsed url)))
                 ((symbol-function 'elfeed-show-entry) (lambda (value) (setq opened value))))
         (let ((digest (current-buffer)))
           (dolist (state '(normal motion insert))
