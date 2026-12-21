@@ -460,6 +460,10 @@ authenticate with its own storage.
 ;; binaries and agent-shell (elpaca), checked once a day when idle.
 (run-with-timer 0 (* 24 60 60) #'run-with-idle-timer 30 nil #'overlook-agent-update-check)
 (with-eval-after-load 'agent-shell (overlook-agent-update-acp-use)) ; use the installed binaries
+;; Emacs packages are only fetched while Emacs runs; they are merged and
+;; rebuilt at the next start, so old and new files never mix.  Call this
+;; in init.el after setting up elpaca and before declaring any package.
+(overlook-agent-update-apply-pending)
 ;; Never offer these, keeping what is installed.
 (setopt overlook-agent-update-ignore '("antigravity-acp"))
 ;; Offer to let Codex read the CLAUDE.md the other agents read.

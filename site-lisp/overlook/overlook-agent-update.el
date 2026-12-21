@@ -32,6 +32,16 @@
 ;; installs what is accepted.  Run it from a timer to check daily.
 ;; Claude's and Codex's own CLIs come with their adapters; the claude in
 ;; the terminal is a separate cask, so both are checked.
+;;
+;; Emacs packages are only fetched while Emacs runs.  Merging and
+;; rebuilding them there leaves the files loaded before the update old and
+;; those loaded after it new, and new code calling functions the old files
+;; lack fails; reloading is no cure, as shell-maker's struct would not
+;; survive it.  So accepted ones are noted in
+;; `overlook-agent-update-elpaca-pending-file', and
+;; `overlook-agent-update-apply-pending', called during init before the
+;; packages are declared, merges them and deletes their builds for elpaca
+;; to build afresh.
 
 ;;; Code:
 
@@ -40,9 +50,9 @@
 (require 'subr-x)
 
 (declare-function elpaca-get "elpaca")
-(declare-function elpaca-pull "elpaca")
-(declare-function elpaca-process-queues "elpaca")
 (declare-function elpaca<-source-dir "elpaca")
+(defvar elpaca-sources-directory)
+(defvar elpaca-builds-directory)
 
 (defcustom overlook-agent-update-npm-packages
   '(("claude" "@agentclientprotocol/claude-agent-acp")
@@ -62,6 +72,12 @@ they are not listed."
 (defcustom overlook-agent-update-elpaca-packages '(acp shell-maker agent-shell)
   "Emacs packages driving the agents, updated through elpaca."
   :type '(repeat symbol)
+  :group 'overlook)
+
+(defcustom overlook-agent-update-elpaca-pending-file
+  (locate-user-emacs-file "overlook-elpaca-pending.eld")
+  "File listing the Emacs packages to update when Emacs next starts."
+  :type 'file
   :group 'overlook)
 
 (defcustom overlook-agent-update-acp-binaries
@@ -219,10 +235,42 @@ INSTALLED is the dependency alist of `npm ls --long', OUTDATED the report of
                        (alist-get 'casks (overlook-agent-update--json output))))
        (push finding overlook-agent-update--findings)))))
 
+(defun overlook-agent-update--elpaca-pending ()
+  "Emacs packages accepted for updating at the next start."
+  (when (file-readable-p overlook-agent-update-elpaca-pending-file)
+    (with-temp-buffer
+      (insert-file-contents overlook-agent-update-elpaca-pending-file)
+      (seq-filter #'symbolp (ignore-errors (read (current-buffer)))))))
+
+(defun overlook-agent-update--elpaca-defer (ids)
+  "Add IDS to the Emacs packages to update at the next start."
+  (let ((file overlook-agent-update-elpaca-pending-file))
+    (make-directory (file-name-directory file) t)
+    (with-temp-file file
+      (prin1 (seq-union (overlook-agent-update--elpaca-pending) ids) (current-buffer)))))
+
+;;;###autoload
+(defun overlook-agent-update-apply-pending ()
+  "Merge the Emacs packages left to update at start and delete their builds.
+Call it during init, after elpaca is set up and before the packages are
+declared: elpaca then builds them anew before anything loads them."
+  (let ((file overlook-agent-update-elpaca-pending-file))
+    (dolist (id (overlook-agent-update--elpaca-pending))
+      (let ((source (expand-file-name (symbol-name id) elpaca-sources-directory)))
+        (when (file-directory-p source)
+          (let ((default-directory (file-name-as-directory source)))
+            (if (zerop (call-process "git" nil nil nil "merge" "--ff-only" "--quiet" "@{u}"))
+                (delete-directory (expand-file-name (symbol-name id) elpaca-builds-directory) t)
+              (display-warning 'overlook
+                               (format "Could not fast-forward %s; update it with elpaca-pull" id)))))))
+    (when (file-exists-p file) (delete-file file))))
+
 (defun overlook-agent-update--check-elpaca ()
-  "Fetch each watched Emacs package's remote and note the ones behind upstream."
+  "Fetch each watched Emacs package's remote and note the ones behind upstream.
+Those already left to update at the next start are not noted again."
   (when (featurep 'elpaca)
-    (dolist (id overlook-agent-update-elpaca-packages)
+    (dolist (id (seq-difference overlook-agent-update-elpaca-packages
+                                (overlook-agent-update--elpaca-pending)))
       (when-let* ((e (elpaca-get id)))
         (overlook-agent-update--probe
          (format "elpaca-behind-%s" id)
@@ -324,12 +372,9 @@ The new folder replaces the old one whole, so running agents keep their binary."
   "Install every update in FINDINGS, each at its latest version."
   (let ((ids (overlook-agent-update--payloads 'elpaca findings)))
     (message "Updating %s…%s" (overlook-agent-update--describe findings)
-             (if ids "  Emacs packages report in M-x elpaca-log." ""))
-    ;; The probe fetched already, but `elpaca-pull' is the supported entry
-    ;; point and it also rebuilds the package after merging.
-    (when ids
-      (dolist (id ids) (elpaca-pull id))
-      (elpaca-process-queues)))
+             (if ids "  Emacs packages update when Emacs next starts." ""))
+    ;; The probe fetched them already.
+    (when ids (overlook-agent-update--elpaca-defer ids)))
   (let* ((npm (overlook-agent-update--payloads 'npm findings))
          (upgrade (overlook-agent-update--payloads 'brew-upgrade findings))
          (install (overlook-agent-update--payloads 'brew-install findings))
