@@ -4,6 +4,8 @@
 (require 'cl-lib)
 (require 'iuiw-scratch)
 
+(defvar overlook-agent-saved)
+
 (defmacro iuiw-scratch-test--with-dirs (&rest body)
   "Run BODY with a fresh workspace and scratch folder, and fake projects.
 `open' holds the names of the open projects."
@@ -54,5 +56,51 @@
     (should-not (file-exists-p (expand-file-name "idea" iuiw-scratch-directory)))
     (should (equal open '("kept" "main")))
     (should (iuiw-scratch-restored-p "kept"))))
+
+(ert-deftest iuiw-scratch-save-moves-idle-agents ()
+  (iuiw-scratch-test--with-dirs
+    (iuiw-scratch-new "idea")
+    (let* ((source (file-name-as-directory
+                    (expand-file-name "idea" (file-truename iuiw-scratch-directory))))
+           (idle (generate-new-buffer " idle"))
+           (working (generate-new-buffer " working"))
+           (agents (list idle))
+           (overlook-agent-saved nil)
+           (resumed nil)
+           (copied nil))
+      (cl-letf (((symbol-function 'overlook-agent-buffers)
+                 (lambda (&optional pred) (seq-filter (or pred #'identity) agents)))
+                ((symbol-function 'overlook-agent-project) (lambda (_) "idea"))
+                ((symbol-function 'overlook-agent-ready-p) (lambda (b) (eq b idle)))
+                ((symbol-function 'overlook-agent-session) (lambda (_) "s1"))
+                ((symbol-function 'overlook-agent-load-saved) #'ignore)
+                ((symbol-function 'overlook-agent-forget-project) #'ignore)
+                ((symbol-function 'overlook-agent-close)
+                 (lambda (b)
+                   (push `((agent . "claude") (root . ,(concat source "sub/"))
+                           (session . "s1") (project . "idea"))
+                         overlook-agent-saved)
+                   (kill-buffer b)))
+                ((symbol-function 'overlook-agent-resume) (lambda (saved) (push saved resumed)))
+                ((symbol-function 'overlook-agent-save) #'ignore)
+                ((symbol-function 'iuiw-scratch--move-claude-session)
+                 (lambda (&rest args) (push args copied)))
+                ((symbol-function 'read-string)
+                 (lambda (prompt &rest _) (if (string-prefix-p "Title" prompt) "Idea" "kept"))))
+        (push working agents)
+        (should-error (iuiw-scratch-save "idea") :type 'user-error)
+        (setq agents (list idle))
+        (kill-buffer working)
+        (iuiw-scratch-save "idea")
+        (let ((repo (file-name-as-directory
+                     (file-truename
+                      (expand-file-name "me/projects/kept/kept" iuiw-workspace-directory)))))
+          (should (equal (alist-get 'root (car resumed)) (concat repo "sub/")))
+          (should (equal (alist-get 'project (car resumed)) "kept"))
+          (should (equal copied `(("s1" ,(concat source "sub/") ,(concat repo "sub/"))))))))))
+
+(ert-deftest iuiw-scratch-claude-session-dir ()
+  (should (equal (iuiw-scratch--claude-session-dir "/Users/a.b/scratch/oal-lang/")
+                 (expand-file-name "~/.claude/projects/-Users-a-b-scratch-oal-lang"))))
 
 ;;; iuiw-scratch-test.el ends here

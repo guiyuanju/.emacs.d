@@ -5,7 +5,8 @@
 ;; 不进 workspace。打开时和普通项目一样是一个 project（tabspaces 的 tab），看板上标 temp；
 ;; 重启时不恢复它的 tab，看板上就没了，文件夹还在，用 `iuiw-scratch-open' 再打开。
 ;; `iuiw-scratch-save' 把它转成正式项目：文件夹整个搬成 <workspace>/projects/<id>/<id>/
-;; 这个仓库，旁边按模板建 project.md。
+;; 这个仓库，旁边按模板建 project.md。项目里空闲的 agent 先关掉、存下会话，搬完在新项目
+;; 里恢复；agent 自己 mv 文件夹的话，Emacs 里的项目和 agent 都还指着旧路径。
 
 ;;; Code:
 
@@ -18,6 +19,17 @@
 (declare-function overlook-close-project "overlook-model")
 (declare-function overlook-project-guess-root "overlook-model")
 (declare-function overlook-agent-forget-project "overlook-agent-session")
+(declare-function overlook-project-buffers "overlook-model")
+(declare-function overlook-agent-buffers "overlook-agent-core")
+(declare-function overlook-agent-project "overlook-agent-core")
+(declare-function overlook-agent-ready-p "overlook-agent-core")
+(declare-function overlook-agent-session "overlook-agent-core")
+(declare-function overlook-agent-get "overlook-agent-core")
+(declare-function overlook-agent-close "overlook-agent-session")
+(declare-function overlook-agent-resume "overlook-agent-session")
+(declare-function overlook-agent-save "overlook-agent-session")
+(declare-function overlook-agent-load-saved "overlook-agent-session")
+(defvar overlook-agent-saved)
 
 (defcustom iuiw-scratch-directory "~/scratch/"
   "Directory holding the temporary projects, one folder each."
@@ -83,12 +95,68 @@ It is a git repo under `iuiw-scratch-directory'.  An empty ID is made from the c
                                       nil t)))
   (iuiw-scratch--open name))
 
+;; Claude Code 按工作目录存会话：~/.claude/projects/<路径里非字母数字都换成 -> /<id>.jsonl，
+;; 子 agent 等在同名目录里；换了目录就找不到，要复制过去。Codex 的会话不按目录存。
+(defun iuiw-scratch--claude-session-dir (root)
+  "Folder Claude Code keeps the sessions started in ROOT in."
+  (expand-file-name (replace-regexp-in-string
+                     "[^a-zA-Z0-9]" "-" (directory-file-name (expand-file-name root)))
+                    "~/.claude/projects/"))
+
+(defun iuiw-scratch--move-claude-session (session from to)
+  "Copy Claude session SESSION kept for root FROM to where root TO keeps it."
+  (let ((source (iuiw-scratch--claude-session-dir from))
+        (target (iuiw-scratch--claude-session-dir to)))
+    (when (file-exists-p (expand-file-name (concat session ".jsonl") source))
+      (make-directory target t)
+      (copy-file (expand-file-name (concat session ".jsonl") source)
+                 (expand-file-name (concat session ".jsonl") target) t t)
+      (when (file-directory-p (expand-file-name session source))
+        (copy-directory (expand-file-name session source)
+                        (expand-file-name session target) t t)))))
+
+(defun iuiw-scratch--project-agents (name)
+  "Agent buffers of project NAME."
+  (when (fboundp 'overlook-agent-buffers)
+    (overlook-agent-buffers (lambda (buffer) (equal (overlook-agent-project buffer) name)))))
+
+(defun iuiw-scratch--busy-p (name)
+  "Non-nil when project NAME has an unsaved file, a working agent or a process."
+  (let ((agents (iuiw-scratch--project-agents name)))
+    (or (seq-remove #'overlook-agent-ready-p agents)
+        (seq-some (lambda (buffer)
+                    (and (not (memq buffer agents))
+                         (or (and (buffer-file-name buffer) (buffer-modified-p buffer))
+                             (get-buffer-process buffer))))
+                  (overlook-project-buffers name)))))
+
+(defun iuiw-scratch--close-agents (name)
+  "Close the agents of project NAME; return the saved entries of their sessions."
+  (delq nil (mapcar (lambda (buffer)
+                      (let ((session (overlook-agent-session buffer)))
+                        (overlook-agent-close buffer)
+                        (and session
+                             (seq-find (lambda (saved) (equal (alist-get 'session saved) session))
+                                       overlook-agent-saved))))
+                    (iuiw-scratch--project-agents name))))
+
+(defun iuiw-scratch--rehome-agent (saved source repo id)
+  "Point SAVED agent from folder SOURCE to REPO in project ID; copy its session."
+  (let ((root (file-name-as-directory (expand-file-name (alist-get 'root saved)))))
+    (when (string-prefix-p source root)
+      (let ((new (concat repo (substring root (length source)))))
+        (when (equal (alist-get 'agent saved) "claude")
+          (iuiw-scratch--move-claude-session (alist-get 'session saved) root new))
+        (setf (alist-get 'root saved) new))))
+  (setf (alist-get 'project saved) id))
+
 ;;;###autoload
 (defun iuiw-scratch-save (name)
   "Turn temporary project NAME into a workspace project.
 Its folder becomes the repo <id>/ of the new project folder, next to a
-project.md from the template.  Unsaved files or running processes, agents
-included, stop it."
+project.md from the template.  Its idle agents move along and resume in
+the new project; unsaved files, working agents or other running processes
+stop it."
   (interactive
    (list (let ((current (overlook-current-project)))
            (if (and current (iuiw-scratch-root current))
@@ -97,22 +165,31 @@ included, stop it."
                               (or (iuiw-scratch--names) (user-error "No temporary project"))
                               nil t)))))
   (let ((source (or (iuiw-scratch-root name) (user-error "No temporary project %s" name))))
-    (when (and (member name (overlook-projects)) (iuiw-workspace--busy-p name))
-      (user-error "Project %s has unsaved files or running processes" name))
+    (when (and (member name (overlook-projects)) (iuiw-scratch--busy-p name))
+      (user-error "Project %s has unsaved files, working agents or running processes" name))
     (iuiw-workspace--template)
     (let* ((projects (iuiw-workspace--read-workspace))
            (id (string-trim (read-string (format-prompt "Project id" name) nil nil name)))
            (_ (iuiw-scratch--check-id id name))
            (title (read-string "Title: "))
            (root (expand-file-name (concat id "/") projects))
-           (file (expand-file-name "project.md" root)))
+           (repo (file-name-as-directory (expand-file-name id root)))
+           (file (expand-file-name "project.md" root))
+           (agents nil))
       (when (file-exists-p root) (user-error "%s exists" root))
       (when (member name (overlook-projects))
-        (when (fboundp 'overlook-agent-forget-project) (overlook-agent-forget-project name))
+        (when (fboundp 'overlook-agent-forget-project)
+          (overlook-agent-load-saved)
+          (overlook-agent-forget-project name))
+        (setq agents (iuiw-scratch--close-agents name))
         (overlook-close-project name))
       (iuiw-workspace--create-project file id title)
-      (rename-file (directory-file-name source) (expand-file-name id root))
+      (rename-file (directory-file-name source) (directory-file-name repo))
+      (dolist (saved agents) (iuiw-scratch--rehome-agent saved source repo id))
       (iuiw-workspace--switch id file)
+      (dolist (saved agents)
+        (with-demoted-errors "Resuming agent: %S" (overlook-agent-resume saved)))
+      (when agents (overlook-agent-save))
       (message "Saved %s as project %s; register its repo once it has a remote" name id))))
 
 (defun iuiw-scratch-overlook-root (name)
