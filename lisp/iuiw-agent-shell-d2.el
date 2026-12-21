@@ -6,12 +6,14 @@
 ;;
 ;; 用 d2 不用 mermaid：mermaid 只能靠浏览器排版（mmdc 要拉起 headless Chrome），
 ;; d2 是原生程序，几毫秒出 SVG，文字是普通 <text>，Emacs 的 librsvg 画得出来。
-;; 所以同时在系统提示里让 agent 画图用 d2。
+;; 所以同时在系统提示里让 agent 画图用 d2。agent-ui 的提示词接在后面，要 agent 把图画到
+;; 画布上（graph、mermaid），并声明优先于其他画图的指引，所以这里明确盖过它：静态的图留在回复里。
 
 ;;; Code:
 
 (require 'map)
 (require 'agent-shell-markdown)
+(require 'iuiw-layout)
 
 (defgroup iuiw-agent-shell-d2 nil
   "Render d2 diagrams in agent-shell."
@@ -27,7 +29,11 @@
 
 (defconst iuiw-agent-shell-d2-system-prompt
   "To draw a diagram, write it in D2 (d2lang.com) in a ```d2 fenced block,
-never Mermaid.  The client renders d2 blocks as images."
+never Mermaid.  The client renders d2 blocks as images.
+Static diagrams (architecture, flows, relations) stay in your reply as d2,
+not on the Agent UI canvas; this overrides Agent UI's guidance on diagrams.
+Use the canvas for what changes as you work, for data (tables, charts,
+figures) and for questions."
   "Tells the agent to draw diagrams in d2.")
 
 (defvar iuiw-agent-shell-d2--cache (make-hash-table :test #'equal)
@@ -46,6 +52,30 @@ Streaming passes and session restores render the same block again.")
                    "--theme" (number-to-string theme) "--pad" "16" "-" "-"))
             (buffer-string)
           :error)))))
+
+(defun iuiw-agent-shell-d2-open (&optional event)
+  "Show the d2 image at point, or clicked with EVENT, in its own buffer.
+It takes the main area and the right side until quit; zoom with +/-."
+  (interactive (list last-nonmenu-event))
+  (when (mouse-event-p event)
+    (mouse-set-point event))
+  (let ((image (get-char-property (point) 'display)))
+    (unless (eq (car-safe image) 'image)
+      (user-error "No d2 image here"))
+    (with-current-buffer (get-buffer-create "*d2*")
+      (let ((inhibit-read-only t))
+        (fundamental-mode)
+        (erase-buffer)
+        (set-buffer-multibyte nil)
+        (insert (plist-get (cdr image) :data)))
+      (image-mode)
+      (select-window (iuiw-layout-display (current-buffer) 'focus)))))
+
+(defvar-keymap iuiw-agent-shell-d2-image-map
+  :doc "Keys on a d2 image: RET or click opens it large; `image-map' zooms in place."
+  :parent image-map
+  "RET" #'iuiw-agent-shell-d2-open
+  "<mouse-1>" #'iuiw-agent-shell-d2-open)
 
 (defun iuiw-agent-shell-d2--image (svg)
   "Return an image of SVG no wider than the window showing this buffer."
@@ -78,10 +108,11 @@ left to the built-in passes, which show it as code."
           (add-text-properties
            start end
            `(display ,(iuiw-agent-shell-d2--image svg)
+                     keymap ,iuiw-agent-shell-d2-image-map
                      agent-shell-markdown-frozen t
                      agent-shell-markdown-source
                      ,(buffer-substring-no-properties start end)
-                     rear-nonsticky (display agent-shell-markdown-frozen
+                     rear-nonsticky (display keymap agent-shell-markdown-frozen
                                              agent-shell-markdown-source)))))))
   nil)
 
