@@ -1617,6 +1617,14 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :config
   (agent-ui-mode 1))
 
+;; 画布上的高图切成一行一条，能逐行滚动看全。
+(use-package iuiw-agent-ui
+  :ensure nil
+  :after agent-ui
+  :demand t
+  :config
+  (iuiw-agent-ui-setup))
+
 ;; overlook 第一次打开时检查本机 agent 能否读到 workspace 规则。
 (use-package overlook-agent-rules
   :ensure nil
