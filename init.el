@@ -1564,6 +1564,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (agent-shell-busy-indicator-frames nil)
   (agent-shell-session-strategy 'prompt)
   (agent-shell-session-restore-verbosity 'full)
+  (agent-shell-anthropic-default-model-id "claude-opus-5-6")
+  ;; 不用 claude-agent-acp 自带的 claude，它常落后于 Homebrew 的版本，不认识新模型。
+  (agent-shell-anthropic-claude-environment
+   '("CLAUDE_CODE_EXECUTABLE=/opt/homebrew/bin/claude"))
   (agent-shell-openai-default-config-options '(("reasoning_effort" . "low")))
   ;; "mode" 走 session/set_mode；yolo 自动批准所有工具。
   (agent-shell-antigravity-default-config-options '(("mode" . "yolo") ("thinking_level" . "low")))
