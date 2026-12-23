@@ -847,7 +847,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "nc" '(denote :which-key "new")
     "nd" '(denote-journal-new-or-existing-entry :which-key "daily")
     "nl" '(denote-link-or-create :which-key "link")
-    "nn" '(consult-denote-find :which-key "find")
+    "nn" '(iuiw-workspace-find-note :which-key "find")
     "nr" '(denote-rename-file :which-key "rename")
     "ns" '(consult-denote-grep :which-key "search")
     "nt" '(denote-rename-file-keywords :which-key "tags")

@@ -63,6 +63,8 @@
 (declare-function overlook-show-elsewhere "overlook")
 (declare-function overlook-agent-project-root "overlook-agent")
 (declare-function overlook-project-guess-root "overlook")
+(declare-function consult-denote-find "consult-denote")
+(defvar denote-directory)
 (defvar overlook-sections)
 (defvar overlook-project-functions)
 (defvar overlook-closed-projects-functions)
@@ -894,6 +896,32 @@ opened from the repository's Magit status buffer, where its suffixes run."
                (call-interactively command))
       (let ((default-directory repo))
         (call-interactively command)))))
+
+;;; Notes
+
+(defun iuiw-workspace-notes-directories ()
+  "The notes/ folders for the current project: its workspace and its also: list.
+Outside any project, those of `iuiw-workspace-filter', or of every workspace."
+  (let* ((root (ignore-error user-error (iuiw-workspace--current-card-root)))
+         (card (and root (iuiw-workspace--card
+                          (file-name-nondirectory (directory-file-name root)))))
+         (workspaces (cond (card (cons (plist-get card :workspace) (plist-get card :also)))
+                           (iuiw-workspace-filter (list iuiw-workspace-filter))
+                           (t (iuiw-workspace--workspaces)))))
+    (seq-filter #'file-directory-p
+                (mapcar (lambda (name)
+                          (expand-file-name (concat name "/notes/") (iuiw-workspace--base)))
+                        (seq-uniq workspaces)))))
+
+(defun iuiw-workspace-find-note ()
+  "Find a note in `iuiw-workspace-notes-directories'.
+Without any, search `denote-directory' as `consult-denote-find' does."
+  (interactive)
+  (require 'consult-denote)
+  (let ((denote-directory (or (iuiw-workspace-notes-directories) denote-directory)))
+    ;; consult 按 `this-command' 取 `consult-customize' 的设置（排序、预览）。
+    (setq this-command #'consult-denote-find)
+    (call-interactively #'consult-denote-find)))
 
 ;;; Overlook
 
