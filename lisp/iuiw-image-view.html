@@ -16,7 +16,9 @@ const View = {
   to(scale, x = innerWidth / 2, y = innerHeight / 2) {
     const a = img.getBoundingClientRect();
     const fx = a.width ? (x - a.left) / a.width : 0.5, fy = a.height ? (y - a.top) / a.height : 0.5;
-    this.scale = Math.min(20, Math.max(0.02, scale));
+    const page = document.documentElement,
+          least = Math.min(0.02, page.clientWidth / this.w, page.clientHeight / this.h);
+    this.scale = Math.min(20, Math.max(least, scale));
     img.style.width = this.w * this.scale + 'px';
     img.style.height = this.h * this.scale + 'px';
     const b = img.getBoundingClientRect();

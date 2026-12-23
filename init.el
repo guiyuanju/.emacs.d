@@ -1613,8 +1613,9 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :ensure nil
   :commands (iuiw-image-view iuiw-image-view-file iuiw-image-view-open-file)
   :init
-  (with-eval-after-load 'agent-shell-markdown
-    (advice-add 'agent-shell-markdown-open-file :around #'iuiw-image-view-open-file))
+  ;; agent-shell 加载时把这个变量换成自己的函数，所以包变量，而且要在它之后。
+  (with-eval-after-load 'agent-shell
+    (add-function :around agent-shell-markdown-open-file-function #'iuiw-image-view-open-file))
   :config
   (iuiw-image-view-evil-keys))
 

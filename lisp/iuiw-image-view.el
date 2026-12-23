@@ -29,14 +29,34 @@
   "The viewer's session buffer.")
 
 (defun iuiw-image-view--svg-size (data)
-  "The (WIDTH . HEIGHT) in the viewBox of SVG DATA, or nil.
-d2 writes no width and height, so WebKit has no natural size for it."
-  (when (string-match
-         (rx "viewBox=" (any "\"'") (+ (any "-0-9.")) (+ (any " ,")) (+ (any "-0-9."))
-             (+ (any " ,")) (group (+ (any "0-9."))) (+ (any " ,")) (group (+ (any "0-9."))))
-         data)
-    (cons (string-to-number (match-string 1 data))
-          (string-to-number (match-string 2 data)))))
+  "The (WIDTH . HEIGHT) in the viewBox of SVG DATA's root element, or nil.
+Nil too when the root has a width and height of its own, which WebKit
+then knows; d2 writes none, so WebKit has no natural size for it."
+  (let ((case-fold-search nil)
+        (number '(seq (? (any "-+")) (or (seq (+ digit) (? "." (* digit))) (seq "." (+ digit)))
+                      (? (any "eE") (? (any "-+")) (+ digit)))))
+    (when (string-match (rx "<svg" (* (or (not (any "\"'>"))
+                                          (seq "\"" (* (not "\"")) "\"")
+                                          (seq "'" (* (not "'")) "'")))
+                            ">")
+                        data)
+      (let* ((root (match-string 0 data))
+             (length-p (lambda (name)
+                         (string-match-p
+                          (rx-to-string `(seq space ,name (* space) "=" (* space) (any "\"'")
+                                              (* space) ,number (* space) (* alpha) (* space)
+                                              (any "\"'")))
+                          root)))
+             (separator '(or (seq (+ space) (? "," (* space))) (seq "," (* space)))))
+        (when (and (not (and (funcall length-p "width") (funcall length-p "height")))
+                   (string-match
+                    (rx-to-string `(seq space "viewBox" (* space) "=" (* space) (any "\"'") (* space)
+                                        ,number ,separator ,number ,separator
+                                        (group ,number) ,separator (group ,number)
+                                        (* space) (any "\"'")))
+                    root))
+          (cons (string-to-number (match-string 1 root))
+                (string-to-number (match-string 2 root))))))))
 
 (defun iuiw-image-view--page (data type)
   "The viewer page for image DATA, unibyte, of MIME TYPE."
@@ -92,7 +112,7 @@ It takes the main area and the right side until quit."
 
 (defun iuiw-image-view-open-file (fn file)
   "Show image FILE in the viewer, and any other with FN.
-Around advice for `agent-shell-markdown-open-file'."
+Goes around `agent-shell-markdown-open-file-function'."
   (if (and (iuiw-image-view-file-type file) (file-readable-p file))
       (iuiw-image-view-file file)
     (funcall fn file)))
@@ -114,7 +134,7 @@ A %d in JS is the prefix argument."
      ,doc
      (interactive "p")
      (xwidget-webkit-execute-script (iuiw-webapp-session (current-buffer))
-                                    (string-replace "%d" (number-to-string (or n 1)) ,js))))
+                                    (string-replace "%d" (format "(%d)" (or n 1)) ,js))))
 
 (iuiw-image-view--define zoom-in "View.zoom(1.25 ** %d)" "Zoom in, N times.")
 (iuiw-image-view--define zoom-out "View.zoom(0.8 ** %d)" "Zoom out, N times.")
