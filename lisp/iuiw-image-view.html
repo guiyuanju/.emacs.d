@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>image</title>
+<style>
+  html { background: @BACKGROUND@; }
+  body { margin: 0; }
+  #box { display: grid; place-items: center; width: max-content; min-width: 100vw; min-height: 100vh; }
+  img { display: block; cursor: grab; }
+</style>
+<div id="box"><img id="img"></div>
+<script>
+const img = document.getElementById('img');
+const View = {
+  scale: 1, fitted: 'both', w: @WIDTH@, h: @HEIGHT@,
+  // Keep the point of the image under (x, y) where it is.
+  to(scale, x = innerWidth / 2, y = innerHeight / 2) {
+    const a = img.getBoundingClientRect();
+    const fx = a.width ? (x - a.left) / a.width : 0.5, fy = a.height ? (y - a.top) / a.height : 0.5;
+    this.scale = Math.min(20, Math.max(0.02, scale));
+    img.style.width = this.w * this.scale + 'px';
+    img.style.height = this.h * this.scale + 'px';
+    const b = img.getBoundingClientRect();
+    scrollBy(b.left + fx * b.width - x, b.top + fy * b.height - y);
+  },
+  zoom(factor, x, y) { this.fitted = null; this.to(this.scale * factor, x, y); },
+  actual() { this.fitted = null; this.to(1); },
+  fit(how) {
+    this.fitted = how;
+    const x = document.documentElement.clientWidth / this.w,
+          y = document.documentElement.clientHeight / this.h;
+    // Small images are enlarged a little at most.
+    this.to(Math.min(2, how == 'width' ? x : how == 'height' ? y : Math.min(x, y)));
+  },
+  // Fractions of a line or of the window.
+  lines(x, y) { scrollBy(x * 60, y * 60); },
+  pages(y) { scrollBy(0, y * innerHeight); },
+  edge(y) { scrollTo(scrollX, y < 0 ? 0 : document.documentElement.scrollHeight); },
+};
+img.onload = () => {
+  if (!View.w) { View.w = img.naturalWidth || 800; View.h = img.naturalHeight || 600; }
+  View.fit('both');
+};
+img.src = '@SOURCE@';
+addEventListener('resize', () => { if (View.fitted && View.w) View.fit(View.fitted); });
+
+// Trackpad pinch, and Ctrl with the wheel.
+let pinch = 1;
+addEventListener('gesturestart', e => { e.preventDefault(); pinch = View.scale; });
+addEventListener('gesturechange', e => {
+  e.preventDefault(); View.fitted = null; View.to(pinch * e.scale, e.clientX, e.clientY); });
+addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault(); View.zoom(Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
+}, {passive: false});
+addEventListener('dblclick', e => {
+  if (View.fitted) View.zoom(Math.max(1, View.scale * 2) / View.scale, e.clientX, e.clientY);
+  else View.fit('both'); });
+let drag = false;
+img.addEventListener('dragstart', e => e.preventDefault());
+addEventListener('mousedown', e => { drag = e.button == 0; });
+addEventListener('mouseup', () => { drag = false; });
+addEventListener('mousemove', e => { if (drag) scrollBy(-e.movementX, -e.movementY); });
+@FOCUS@
+</script>
