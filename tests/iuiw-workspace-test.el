@@ -174,6 +174,29 @@ status: done
       (iuiw-workspace-test--write "me/projects/later/project.md" "")
       (should (iuiw-workspace-project-dir "later")))))
 
+;; 当前项目决定搜哪些 notes；不在项目里时看过滤器，没有过滤器就搜全部。
+(ert-deftest iuiw-workspace-notes-directories ()
+  (iuiw-workspace-test--with-workspace
+    (iuiw-workspace-test--write "me/projects/mine/project.md" "---\nstatus: active\n---\n")
+    (iuiw-workspace-test--write "okj/projects/work/project.md" "---\nstatus: active\n---\n")
+    (iuiw-workspace-test--write "me/projects/both/project.md"
+                                "---\nstatus: active\nalso: [okj]\n---\n")
+    (iuiw-workspace-test--write "me/notes/a.md" "")
+    (iuiw-workspace-test--write "okj/notes/b.md" "")
+    (let ((default-directory iuiw-workspace-directory)
+          (iuiw-workspace-filter nil)
+          current)
+      (cl-letf (((symbol-function 'overlook-current-project) (lambda () current)))
+        (dolist (case '(("mine" nil "me") ("work" "me" "okj") ("both" nil "me" "okj")
+                        (nil nil "me" "okj") (nil "okj" "okj") ("no-card" nil "me" "okj")))
+          (setq current (car case)
+                iuiw-workspace-filter (cadr case))
+          (should (equal (iuiw-workspace-notes-directories)
+                         (mapcar (lambda (name)
+                                   (expand-file-name (concat name "/notes/")
+                                                     (iuiw-workspace--base)))
+                                 (cddr case)))))))))
+
 (ert-deftest iuiw-workspace-agent-and-overlook-roots-agree ()
   (iuiw-workspace-test--with-workspace
     (iuiw-workspace-test--write "me/projects/demo/project.md" "")
