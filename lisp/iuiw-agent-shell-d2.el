@@ -13,6 +13,8 @@
 
 (require 'map)
 (require 'agent-shell-markdown)
+(require 'image)
+(require 'iuiw-agent-shell-image)
 (require 'iuiw-layout)
 
 (defgroup iuiw-agent-shell-d2 nil
@@ -59,15 +61,16 @@ It takes the main area and the right side until quit; zoom with +/-."
   (interactive (list last-nonmenu-event))
   (when (mouse-event-p event)
     (mouse-set-point event))
-  (let ((image (get-char-property (point) 'display)))
-    (unless (eq (car-safe image) 'image)
-      (user-error "No d2 image here"))
+  (let ((image (or (ignore-errors (image--get-image))
+                   (user-error "No d2 image here"))))
     (with-current-buffer (get-buffer-create "*d2*")
       (let ((inhibit-read-only t))
         (fundamental-mode)
         (erase-buffer)
         (set-buffer-multibyte nil)
-        (insert (plist-get (cdr image) :data)))
+        (insert (plist-get (cdr image) :data))
+        ;; The zoom commands look for the image at point.
+        (goto-char (point-min)))
       (image-mode)
       (select-window (iuiw-layout-display (current-buffer) 'focus)))))
 
@@ -78,10 +81,10 @@ It takes the main area and the right side until quit; zoom with +/-."
   "<mouse-1>" #'iuiw-agent-shell-d2-open)
 
 (defun iuiw-agent-shell-d2--image (svg)
-  "Return an image of SVG no wider than the window showing this buffer."
-  (let ((window (get-buffer-window nil t)))
-    (create-image svg 'svg t
-                  :max-width (and window (window-body-width window t)))))
+  "Return an image of SVG sized as a preview; see `iuiw-agent-shell-d2-open'."
+  ;; d2 writes its labels at 16px, larger than the text around the image.
+  (apply #'create-image svg 'svg t :scale 0.85
+         (iuiw-agent-shell-image-size-limits)))
 
 (defun iuiw-agent-shell-d2-render (context)
   "Show finished ```d2 blocks in CONTEXT as images.
