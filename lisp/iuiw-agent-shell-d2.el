@@ -15,7 +15,8 @@
 (require 'agent-shell-markdown)
 (require 'image)
 (require 'iuiw-agent-shell-image)
-(require 'iuiw-layout)
+
+(declare-function iuiw-image-view "iuiw-image-view")
 
 (defgroup iuiw-agent-shell-d2 nil
   "Render d2 diagrams in agent-shell."
@@ -56,23 +57,13 @@ Streaming passes and session restores render the same block again.")
           :error)))))
 
 (defun iuiw-agent-shell-d2-open (&optional event)
-  "Show the d2 image at point, or clicked with EVENT, in its own buffer.
-It takes the main area and the right side until quit; zoom with +/-."
+  "Show the d2 image at point, or clicked with EVENT, in the image viewer."
   (interactive (list last-nonmenu-event))
   (when (mouse-event-p event)
     (mouse-set-point event))
   (let ((image (or (ignore-errors (image--get-image))
                    (user-error "No d2 image here"))))
-    (with-current-buffer (get-buffer-create "*d2*")
-      (let ((inhibit-read-only t))
-        (fundamental-mode)
-        (erase-buffer)
-        (set-buffer-multibyte nil)
-        (insert (plist-get (cdr image) :data))
-        ;; The zoom commands look for the image at point.
-        (goto-char (point-min)))
-      (image-mode)
-      (select-window (iuiw-layout-display (current-buffer) 'focus)))))
+    (iuiw-image-view (image-property image :data) "image/svg+xml")))
 
 (defvar-keymap iuiw-agent-shell-d2-image-map
   :doc "Keys on a d2 image: RET or click opens it large; `image-map' zooms in place."

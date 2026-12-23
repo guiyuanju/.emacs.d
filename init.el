@@ -1608,6 +1608,16 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     [remap evil-next-visual-line] #'image-next-line
     [remap evil-previous-visual-line] #'image-previous-line))
 
+;; RET 放大图片：在 WebKit 里看，缩放不卡。
+(use-package iuiw-image-view
+  :ensure nil
+  :commands (iuiw-image-view iuiw-image-view-file iuiw-image-view-open-file)
+  :init
+  (with-eval-after-load 'agent-shell-markdown
+    (advice-add 'agent-shell-markdown-open-file :around #'iuiw-image-view-open-file))
+  :config
+  (iuiw-image-view-evil-keys))
+
 ;; 图片限制大小；高图切成多行，逐行滚动经过，不整张跳过。d2 图和普通图片都走这里。
 (use-package iuiw-agent-shell-image
   :ensure nil
