@@ -1598,6 +1598,37 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (advice-add 'agent-shell-elicitation--link-custom-answers :filter-args
               #'iuiw-agent-shell--mark-other-fields))
 
+;; `evil-respect-visual-line-mode' 把 j/k 换成 visual-line 版，evil-collection 没给它们
+;; 接上 image-mode 的滚动，放大后的图就上下动不了。
+(use-package image-mode
+  :ensure nil
+  :defer t
+  :config
+  (evil-define-key* 'normal image-mode-map
+    [remap evil-next-visual-line] #'image-next-line
+    [remap evil-previous-visual-line] #'image-previous-line))
+
+;; 图片限制大小；高图切成多行，逐行滚动经过，不整张跳过。d2 图和普通图片都走这里。
+(use-package iuiw-agent-shell-image
+  :ensure nil
+  :after agent-shell
+  :demand t
+  :config
+  (advice-add 'agent-shell-markdown-replace-markup :after
+              #'iuiw-agent-shell-image-slice-after)
+  (advice-add 'agent-shell-markdown-rerender-images :around
+              #'iuiw-agent-shell-image-around-rerender)
+  (dolist (command '(agent-shell-markdown-image-scale-increase
+                     agent-shell-markdown-image-scale-decrease
+                     agent-shell-markdown-image-scale-reset))
+    (advice-add command :around #'iuiw-agent-shell-image-around-scale))
+  (advice-add 'agent-shell--load-image :filter-return
+              #'iuiw-agent-shell-image-cap-attached)
+  ;; `image-map' 的缩放、旋转、翻转。
+  (advice-add 'image--change-size :after #'iuiw-agent-shell-image-refit-resized)
+  (dolist (command '(image-rotate image-flip-horizontally image-flip-vertically))
+    (advice-add command :after #'iuiw-agent-shell-image-refit-at-point)))
+
 ;; agent 回复里的 ```d2 代码块显示成图片，并让 agent 画图用 d2 而不是 mermaid。
 (use-package iuiw-agent-shell-d2
   :ensure nil
