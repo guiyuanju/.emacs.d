@@ -152,8 +152,9 @@ A %d in JS is the prefix argument."
 (iuiw-image-view--define bottom "View.edge(1)" "Scroll to the bottom.")
 
 (defun iuiw-image-view-evil-keys ()
-  "Bind the viewer's keys in evil normal state."
-  (evil-define-key* 'normal iuiw-image-view-mode-map
+  "Bind the viewer's keys in evil normal and visual state."
+  ;; 鼠标拖动会进 visual，那里 evil 的 motion 键（- + 0 j k）优先于只绑在 normal 的键。
+  (evil-define-key* '(normal visual) iuiw-image-view-mode-map
     "+" #'iuiw-image-view-zoom-in
     "=" #'iuiw-image-view-zoom-in
     "-" #'iuiw-image-view-zoom-out
