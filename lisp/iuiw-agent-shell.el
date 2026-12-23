@@ -254,5 +254,25 @@ its full path; one named after the base name alone is moved into it."
       (rename-file legacy dir))
     (expand-file-name subdir dir)))
 
+;; 上游 bug（2026-12-23 的 9e8538d 仍有）：图片说明里有换行时（`![a\nb](x.png)'），换行符也带上
+;; preview 属性，`agent-shell-markdown--pad-previews' 原地死循环，卡死 Emacs。这里把换行换成
+;; 空格，图片只占一行；复制时仍得到原文。上游修复后删除。
+(defun iuiw-agent-shell--join-preview-lines (&rest _)
+  "Turn newlines inside rendered image previews into spaces.
+:after advice for the agent-shell passes that render images from markup."
+  (save-excursion
+    (let ((pos (point-min)))
+      (while (setq pos (text-property-any pos (point-max)
+                                          'agent-shell-markdown-preview t))
+        (let ((end (next-single-property-change
+                    pos 'agent-shell-markdown-preview nil (point-max))))
+          (subst-char-in-region pos end ?\n ?\s t)
+          (setq pos end))))))
+
+(dolist (pass '(agent-shell-markdown--replace-images
+                ;; 2026-12-22 起才有：独占一行的链接指向本地图片时显示成图片。
+                agent-shell-markdown--replace-image-link-lines))
+  (advice-add pass :after #'iuiw-agent-shell--join-preview-lines))
+
 (provide 'iuiw-agent-shell)
 ;;; iuiw-agent-shell.el ends here

@@ -104,4 +104,32 @@
     (goto-char (- (point-max) 2))
     (should (eq (iuiw-agent-shell--ret-command-at-point) #'agent-shell-elicitation-act))))
 
+(ert-deftest iuiw-agent-shell-test-multi-line-image-alt ()
+  "An image whose alt spans lines renders once, and copies back unchanged.
+Without the advice this hangs rather than fails."
+  (should (advice-member-p #'iuiw-agent-shell--join-preview-lines
+                           'agent-shell-markdown--replace-images))
+  (let ((file (make-temp-file "iuiw-agent-shell-test" nil ".png")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'display-graphic-p) #'always)
+                  ((symbol-function 'image-supported-file-p) #'always)
+                  ((symbol-function 'create-image)
+                   (lambda (&rest _) (list 'image :type 'png)))
+                  ((symbol-function 'image-flush) #'ignore))
+          (pcase-dolist (`(,markup . ,rendered)
+                         '(("![a\nb](%s)" . "a b")
+                           ("![a\n\n](%s)" . "a  ")))
+            (with-temp-buffer
+              (let ((markdown (format markup file)))
+                (insert "text\n" markdown "\nafter\n")
+                (dotimes (_ 2)
+                  (agent-shell-markdown-replace-markup)
+                  (should (equal (buffer-substring-no-properties
+                                  (point-min) (point-max))
+                                 (format "text\n\n%s\n\nafter\n" rendered))))
+                (should (string-search markdown
+                                       (agent-shell-markdown-reconstruct
+                                        (point-min) (point-max))))))))
+      (delete-file file))))
+
 ;;; iuiw-agent-shell-test.el ends here
