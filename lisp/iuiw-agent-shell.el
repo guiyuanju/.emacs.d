@@ -6,6 +6,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'agent-shell)
 
 (declare-function overlook-agent-shell-claude-account-identity "overlook-agent-shell" (account))
@@ -249,20 +250,17 @@ its full path; one named after the base name alone is moved into it."
                 agent-shell-markdown--replace-image-link-lines))
   (advice-add pass :after #'iuiw-agent-shell--join-preview-lines))
 
-;; 上游 bug（131eed4 仍有）：列表项下一行直接是图片时，`agent-shell-markdown--frame-block' 补的空行
-;; 会带上 preview 属性，同样让 `agent-shell-markdown--pad-previews' 死循环。上游修复后删除。
-(defun iuiw-agent-shell--untag-preview-newlines (&rest _)
-  "Remove the preview property from newlines so padding can't loop.
-:before advice for `agent-shell-markdown--pad-previews'."
-  (save-excursion
-    (goto-char (point-min))
-    (while (search-forward "\n" nil t)
-      (when (get-text-property (1- (point)) 'agent-shell-markdown-preview)
-        (remove-text-properties (1- (point)) (point)
-                                '(agent-shell-markdown-preview nil))))))
+;; 上游 bug（131eed4 仍有）：`agent-shell-markdown--carry-properties' 漏排除 preview 属性，图片前补的空行、
+;; 以图片开头的表格会把它带到换行符上，`agent-shell-markdown--pad-previews' 死循环。上游修复后删除。
+(defun iuiw-agent-shell--carry-without-preview (props)
+  "Return the plist PROPS without the preview property.
+:filter-return advice for `agent-shell-markdown--carry-properties'."
+  (cl-loop for (key val) on props by #'cddr
+           unless (eq key 'agent-shell-markdown-preview)
+           nconc (list key val)))
 
-(advice-add 'agent-shell-markdown--pad-previews
-            :before #'iuiw-agent-shell--untag-preview-newlines)
+(advice-add 'agent-shell-markdown--carry-properties
+            :filter-return #'iuiw-agent-shell--carry-without-preview)
 
 (provide 'iuiw-agent-shell)
 ;;; iuiw-agent-shell.el ends here

@@ -110,4 +110,31 @@ Without the advice this hangs rather than fails."
                                         (point-min) (point-max))))))))
       (delete-file file))))
 
+(ert-deftest iuiw-agent-shell-test-image-padding-terminates ()
+  "An image right after a list item, or opening a table, can't hang rendering."
+  (let ((is-preview (symbol-function 'agent-shell-markdown--preview-line-p))
+        (calls 0))
+    (cl-letf (((symbol-function 'display-graphic-p) #'always)
+              ((symbol-function 'default-font-width) (lambda (&rest _) 8))
+              ((symbol-function 'string-pixel-width)
+               (lambda (string &rest _) (* 8 (string-width string))))
+              ((symbol-function 'image-supported-file-p) (lambda (_) 'png))
+              ((symbol-function 'image-flush) #'ignore)
+              ((symbol-function 'create-image)
+               (lambda (file &rest _) (list 'image :type 'png :file file)))
+              ((symbol-function 'agent-shell-markdown--resolve-image-url)
+               (lambda (&rest _) "/tmp/a.png"))
+              ((symbol-function 'agent-shell-markdown--preview-line-p)
+               (lambda (pos)
+                 (when (> (cl-incf calls) 100) (error "Endless loop"))
+                 (funcall is-preview pos))))
+      (dolist (text '("1. one\n![a](/tmp/a.png)\nout\n"
+                      "- [ ] t\n![](/tmp/a.png)| a | b |\n|---|---|\n| c | d |\n"))
+        (setq calls 0)
+        (with-temp-buffer
+          (insert text)
+          (agent-shell-markdown-replace-markup :render-images t)
+          (should (text-property-not-all (point-min) (point-max) 'display nil))
+          (should (< calls 100)))))))
+
 ;;; iuiw-agent-shell-test.el ends here
