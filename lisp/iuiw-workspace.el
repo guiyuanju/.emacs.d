@@ -46,6 +46,8 @@
 (declare-function overlook-worktree-list "overlook-worktree")
 (declare-function overlook-worktree-path "overlook-worktree")
 (declare-function overlook-courier-hand-off "overlook-courier")
+(declare-function overlook-service-hand-off "overlook-service")
+(defvar overlook-service-mode)
 (declare-function overlook-project-heading "overlook")
 (declare-function overlook-refresh "overlook")
 (declare-function overlook-data-id "overlook-data")
@@ -723,19 +725,21 @@ A rename gives its new path."
 (defun iuiw-workspace--sync-failed (failures)
   "Start an agent per failure, each (DIR . ARGS), to finish DIR's sync.
 Each task waits unsent at its agent's prompt."
-  (require 'overlook-courier)
-  (let ((pulls (mapcar #'expand-file-name iuiw-workspace-pull-repos)))
+  (let ((hand-off (if (bound-and-true-p overlook-service-mode)
+                      #'overlook-service-hand-off
+                    (require 'overlook-courier)
+                    #'overlook-courier-hand-off))
+        (pulls (mapcar #'expand-file-name iuiw-workspace-pull-repos)))
     (message
      "%s"
      (mapconcat
       (pcase-lambda (`(,dir . ,args))
-        (let ((id (overlook-courier-hand-off
-                   iuiw-workspace-sync-agent dir
-                   (format "同步这个仓库时 `git %s` 失败了，它后面的同步步骤被跳过。看 git status 和 git log 找原因；有冲突就解决，两边的改动都保留，拿不准的先问我；完成 rebase%s。"
+        (funcall hand-off iuiw-workspace-sync-agent dir
+                 (format "同步这个仓库时 `git %s` 失败了，它后面的同步步骤被跳过。看 git status 和 git log 找原因；有冲突就解决，两边的改动都保留，拿不准的先问我；完成 rebase%s。"
                            (string-join args " ")
-                           (if (member dir pulls) "，不要 push" "，然后 push")))))
-          (format "git %s failed in %s; %s waits at its prompt"
-                  (car args) (abbreviate-file-name dir) id)))
+                           (if (member dir pulls) "，不要 push" "，然后 push")))
+        (format "git %s failed in %s; an agent waits with it at its prompt"
+                (car args) (abbreviate-file-name dir)))
       failures "\n"))))
 
 (defun iuiw-workspace-sync ()

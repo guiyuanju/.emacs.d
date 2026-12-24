@@ -27,6 +27,10 @@ if [ "$1" = "skill" ]; then
   exit 0
 fi
 
+# The service passes messages when it is installed; agents started before it was find this script.
+service=${OVERLOOKD_COURIER:-$HOME/.local/bin/courier}
+[ ! -x "$service" ] || exec "$service" "$@"
+
 encode() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 out=$(mktemp)

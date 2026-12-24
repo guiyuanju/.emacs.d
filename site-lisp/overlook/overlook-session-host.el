@@ -72,6 +72,14 @@
   "Socket the daemon serves."
   :type 'file)
 
+(defvar overlook-session-host-command-function nil
+  "Function of `acp-make-client' ARGS naming the agent for the daemon to run.
+Called in the shell's buffer, it returns the daemon program's arguments,
+or nil to have it run the shell's own command.")
+
+(defvar overlook-session-host-rejoin-function #'overlook-session-host--resume-left
+  "Function of the daemon's sessions resuming those left running.")
+
 (defun overlook-session-host--connect ()
   "Connection to the daemon, or nil when it is not serving."
   (ignore-errors
@@ -101,10 +109,13 @@
      (t
       (let ((args (copy-sequence args)))
         (setq args (plist-put args :command-params
-                              (append (list "attach"
-                                            "-socket" (expand-file-name overlook-session-host-socket)
-                                            "--" (plist-get args :command))
-                                      (plist-get args :command-params))))
+                              (or (and overlook-session-host-command-function
+                                       (with-current-buffer buffer
+                                         (funcall overlook-session-host-command-function args)))
+                                  (append (list "attach"
+                                                "-socket" (expand-file-name overlook-session-host-socket)
+                                                "--" (plist-get args :command))
+                                          (plist-get args :command-params)))))
         (plist-put args :command overlook-session-host-program))))))
 
 ;; agent-shell renders a turn another client started (session/push) but
@@ -244,7 +255,7 @@ Unfocused, `overlook-agent-report' notifies already."
   "Resume the agents an earlier Emacs left running, each in its project.
 They are not shown, and one waiting for you notifies."
   (interactive)
-  (overlook-session-host--list #'overlook-session-host--resume-left))
+  (overlook-session-host--list overlook-session-host-rejoin-function))
 
 (defconst overlook-session-host--advice
   '((acp-make-client :filter-args overlook-session-host--wrap)

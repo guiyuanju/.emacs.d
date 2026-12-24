@@ -9,6 +9,9 @@ agent can spawn another on a task and is woken when the child reports
 back.  Nothing waits, so Emacs never blocks and no agent holds a turn
 open while another works.
 
+With `overlook-service-mode` on, the overlook-sessiond service does all this
+instead, and Emacs only shows it; see `overlook-service.el`.
+
 | Erlang | courier |
 |---|---|
 | process, pid | agent, `$COURIER_ID` |
