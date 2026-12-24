@@ -294,15 +294,19 @@ Measured with the buffer's face remappings, as `overlook-char-width' is."
   "TEXT in FACE cut with an ellipsis to fit PIXELS, or nil when hardly any fit.
 Without FACE, TEXT keeps its own faces.  Measured in pixels, as fonts
 draw glyphs like … wider than `string-width'."
-  (let* ((width (lambda (s) (overlook-pixel-width (if face (propertize s 'face face) s))))
-         (cut (truncate-string-to-width text (/ pixels (max 1 (funcall width "x"))) nil nil "…")))
-    (while (and (> (string-width cut) 1) (> (funcall width cut) pixels))
-      (setq cut (truncate-string-to-width text (1- (string-width cut)) nil nil "…")))
-    (when (and (not face) (not (equal cut text)) (> (length cut) 1))
-      ;; The ellipsis takes the face of the text it ends.
-      (put-text-property (1- (length cut)) (length cut) 'face
-                         (get-text-property (- (length cut) 2) 'face cut) cut))
-    (when (>= pixels (* 4 (overlook-char-width)))
+  ;; With a zero column limit, truncation can return the entire string.
+  (when (>= pixels (* 4 (overlook-char-width)))
+    (let* ((width (lambda (s) (overlook-pixel-width (if face (propertize s 'face face) s))))
+           (columns (max 1 (/ pixels (max 1 (funcall width "x")))))
+           (cut (truncate-string-to-width text columns nil nil "…")))
+      ;; Reduce the budget even if the measured width fails to shrink.
+      (while (and (> columns 1) (> (string-width cut) 1) (> (funcall width cut) pixels))
+        (setq columns (1- (min columns (string-width cut)))
+              cut (truncate-string-to-width text columns nil nil "…")))
+      (when (and (not face) (not (equal cut text)) (> (length cut) 1))
+        ;; The ellipsis takes the face of the text it ends.
+        (put-text-property (1- (length cut)) (length cut) 'face
+                           (get-text-property (- (length cut) 2) 'face cut) cut))
       (if face (propertize cut 'face face) cut))))
 
 (defun overlook-string-columns (string)
