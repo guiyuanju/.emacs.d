@@ -119,8 +119,8 @@ or nil to have it run the shell's own command.")
         (plist-put args :command overlook-session-host-program))))))
 
 ;; agent-shell renders a turn another client started (session/push) but
-;; announces neither its prompt nor its end, which the dashboard and
-;; courier follow turns by.
+;; announces neither its prompt nor its end, which the dashboard
+;; follows turns by.
 
 (defun overlook-session-host--push (state)
   "The session/push in progress in STATE, or nil."
@@ -255,7 +255,11 @@ Unfocused, `overlook-agent-report' notifies already."
   "Resume the agents an earlier Emacs left running, each in its project.
 They are not shown, and one waiting for you notifies."
   (interactive)
-  (overlook-session-host--list overlook-session-host-rejoin-function))
+  (overlook-session-host--list
+   (lambda (sessions)
+     ;; Its configuration may turn on `overlook-service-mode', which has its own way.
+     (require 'overlook)
+     (funcall overlook-session-host-rejoin-function sessions))))
 
 (defconst overlook-session-host--advice
   '((acp-make-client :filter-args overlook-session-host--wrap)

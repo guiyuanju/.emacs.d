@@ -37,8 +37,6 @@
 (require 'overlook-process)
 
 (declare-function overlook-service-buffer "overlook-service")
-(declare-function overlook-courier-agent "overlook-courier")
-(declare-function overlook-courier-agent-buffer "overlook-courier")
 (declare-function overlook-agent-project "overlook-agent-core")
 
 (define-error 'overlook-process-cli-error "overlook")
@@ -83,12 +81,6 @@ argument after \"--\" is positional, however it starts."
   (or (when-let* ((from)
                   ((fboundp 'overlook-service-buffer))
                   (buffer (overlook-service-buffer from)))
-        (overlook-agent-project buffer))
-      (when-let* ((from)
-                  ((fboundp 'overlook-courier-agent))
-                  (agent (overlook-courier-agent from))
-                  (buffer (overlook-courier-agent-buffer agent))
-                  ((buffer-live-p buffer)))
         (overlook-agent-project buffer))
       (overlook-agent-project-at directory)))
 

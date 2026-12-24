@@ -42,7 +42,7 @@
 ;; to `mark', such a folder gets no row; a "*" after the project's
 ;; heading tells it has changes.
 ;;
-;; While the project has courier's worktrees, its rows are grouped by
+;; While the project has worktrees, its rows are grouped by
 ;; checkout, each shown while clean too: first the main checkout, holding
 ;; the agents in no worktree and then the changed repos, then each
 ;; worktree, holding the agents working in it and then its changed files,

@@ -1,0 +1,15 @@
+#!/bin/sh
+# 打印 DeepSeek API key，给 overlookd 的 harness 用。Emacs 开着就问它（本次会话读过就不再要指纹），
+# 没开就自己解密 ~/.authinfo.age，每次要一次 Touch ID。
+PATH=/opt/homebrew/bin:$PATH
+if key=$(emacsclient --eval '(iuiw-auth-deepseek-key)' 2>/dev/null); then
+  key=${key#\"}
+  printf '%s\n' "${key%\"}"
+  exit
+fi
+age -d -i ~/.config/age/se-identity.txt ~/.authinfo.age | tr -s ' \t\r' '\n' | awk '
+  want == "machine" { host = $0; want = ""; next }
+  want == "password" { if (host == "api.deepseek.com") { print; found = 1; exit } want = ""; next }
+  want != "" { want = ""; next }
+  $0 == "machine" || $0 == "login" || $0 == "password" || $0 == "port" { want = $0 }
+  END { exit !found }'

@@ -29,7 +29,7 @@
 ;; tree, each conversation's state and raw agent events, and runs the
 ;; commands the daemon forwards.  The daemon handles the agents it runs
 ;; itself; prompts, the queue, answers and attachments come here only for
-;; those Emacs runs, such as gptel personas.  Turn it on with
+;; those Emacs runs, such as over TRAMP.  Turn it on with
 ;; `overlook-remote-bridge-mode'.
 
 ;;; Code:

@@ -754,7 +754,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "at" '(iuiw-assistant-translate :which-key "translate")
     "as" '(iuiw-assistant-summarize :which-key "summarize")
     "ar" '(iuiw-assistant-run :which-key "assistant task")
-    "aj" '(overlook-courier-gptel-ask :which-key "ask jp")
+    "aj" '(overlook-service-ask :which-key "ask jp")
 
     "b"  '(:ignore t :which-key "buffer")
     "bb" '(consult-buffer :which-key "switch")
@@ -1694,25 +1694,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 每天排一次空闲 30 秒后的检查。
   (run-with-timer 0 (* 24 60 60) #'run-with-idle-timer 30 nil #'overlook-agent-update-check))
 
-;; 没装 overlookd 时的 agent 信箱，agent 经 bin/courier 调用；gptel 人设（jp）始终用它。
-(use-package overlook-courier
-  :ensure nil
-  :load-path "site-lisp/overlook"
-  :commands overlook-courier-cli
-  :custom
-  ;; 人设随所属 workspace 走：me 的推到 GitHub，okj 的只在本机。
-  (overlook-courier-persona-directories '("~/workspace/me/personas/" "~/workspace/okj/personas/")))
-
-;; engine 为 gptel 的人设（如 jp）不跑 agent：每问一次发一个独立请求，不带历史。
-(use-package overlook-courier-gptel
-  :ensure nil
-  :load-path "site-lisp/overlook"
-  :after overlook-courier-persona
-  :demand t
-  :commands overlook-courier-gptel-ask
-  :custom
-  (overlook-courier-gptel-history-directory (expand-file-name "courier-gptel/" iuiw-state-directory)))
-
 ;; agent 跑在 launchd 托管的 overlook-sessiond 里，Emacs 退出或崩溃都不停，下次启动自动接回；
 ;; daemon 没跑时照旧由 Emacs 直接启动。安装：overlookd 仓库的 install.sh。
 (use-package overlook-session-host
@@ -1727,7 +1708,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (add-hook 'elpaca-after-init-hook #'overlook-session-host-rejoin 90))
 
 ;; 手机上看 agent、批准、发 prompt：页面由 launchd 托管的 overlook-sessiond 提供，Emacs 经 unix socket 把看板和
-;; 自己跑的 agent（如 jp）推给它；M-x overlook-remote-bridge-url 复制带 token 的地址。安装和更新见 overlookd 仓库的 README。
+;; 自己跑的 agent 推给它；M-x overlook-remote-bridge-url 复制带 token 的地址。安装和更新见 overlookd 仓库的 README。
 ;; 让 Mac 保持唤醒由 daemon 负责（caffeinate），在菜单栏 Overlookd 里开关。
 (use-package overlook-remote-bridge
   :ensure nil
@@ -1786,7 +1767,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
                             iuiw-daily-section-work-report
                             overlook-usage--section
                             overlook-service--personas-section
-                            overlook-agent-courier--personas-section
                             iuiw-goal--section
                             overlook--projects-section
                             iuiw-workspace--inbox-section))
@@ -1828,13 +1808,8 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (setq overlook-agent-diff-display-action (iuiw-layout-action 'bound))
   (overlook-agent-diff-mode 1)
   (overlook-usage-mode 1)
-  ;; 装了 overlookd 就由它开 agent、传消息、认项目；没装的 Mac 仍由 Emacs 自己做。
-  (if (overlook-service-installed-p)
-      (progn
-        (require 'overlook-courier-persona)
-        (overlook-service-mode 1))
-    (require 'overlook-agent-courier)
-    (overlook-agent-courier-mode 1))
+  ;; 开 agent、传消息、人设、认项目都由 overlookd 做；没装就只能由 Emacs 直接开 agent。
+  (when (overlook-service-installed-p) (overlook-service-mode 1))
   ;; 项目里的编译和 ghostel 终端也列在看板上。
   (require 'overlook-process-ghostel)
   (overlook-process-mode 1)
@@ -1921,7 +1896,10 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
    (expand-file-name "osx-dictionary-last-dictionary" iuiw-state-directory)))
 
 (use-package gptel
-  :defer t)
+  :defer t
+  :config
+  (require 'gptel-openai-extras)
+  (gptel-make-deepseek "DeepSeek" :key #'iuiw-auth-deepseek-key))
 
 (use-package iuiw-jp-list
   :ensure nil
@@ -1934,12 +1912,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
     "c" #'iuiw-jp-list-clear
     "gr" #'revert-buffer
     "q" #'quit-window))
-
-;; 人设 jp 的工具（查、记 jp-notes）和 DeepSeek 后端。
-(use-package iuiw-jp
-  :ensure nil
-  :after gptel
-  :demand t)
 
 (use-package iuiw-erpg
   :ensure nil

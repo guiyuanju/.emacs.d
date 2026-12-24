@@ -758,7 +758,7 @@ Nil until they are gathered, so that an empty environment is gathered once.")
 
 (defun overlook-agent-shell--rename (name)
   "Rename this shell's buffer to NAME.
-agent-shell takes a name it did not generate as fixed, so title changes
+`agent-shell' takes a name it did not generate as fixed, so title changes
 leave it."
   (rename-buffer name t))
 
@@ -841,7 +841,7 @@ leave it."
 
 (defun overlook-agent-shell--carry-on (command &rest args)
   "Run COMMAND with ARGS so the shell it starts carries on this shell's agent.
-The new shell keeps the agent's name, root and project, and its courier
+The new shell keeps the agent's name, root and project, and its
 id once this shell is gone, rather than taking the current project's."
   (if-let* ((shell (agent-shell--current-shell))
             ((buffer-local-value 'overlook-agent-identity shell)))
@@ -897,6 +897,10 @@ The first is preselected."
                    (agent-shell-select-config :prompt "Agent: "))))
     (overlook-agent-shell--name config)))
 
+;; Set by `overlook-service-mode', for the agents only its service knows.
+(defvar overlook-agent-shell-config-function nil
+  "Function of an agent's name making a config when there is none for it.")
+
 (defun overlook-agent-shell-start (name root &optional fresh session)
   "Start agent NAME in ROOT for overlook and return its buffer.
 FRESH bypasses agent-shell's session choice and starts a new conversation;
@@ -904,6 +908,8 @@ SESSION resumes the session of that id.  It starts at the reasoning effort
 `overlook-agent-effort' if set."
   (let ((make-config (or (alist-get name overlook-agent-shell-configs nil nil #'equal)
                          (alist-get name (overlook-agent-shell--configs) nil nil #'equal)
+                         (and overlook-agent-shell-config-function
+                              (lambda () (funcall overlook-agent-shell-config-function name)))
                          (user-error "No agent-shell config for %s" name)))
         (default-directory root)
         (agent-shell-cwd-function (lambda () root))

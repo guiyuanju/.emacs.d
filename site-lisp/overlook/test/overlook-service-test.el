@@ -99,4 +99,20 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
       (setq overlook-service--opened "s")
       (should (eq (overlook-service-buffer "a") buffer)))))
 
+(ert-deftest overlook-service-shows-the-persona-asked-once-it-opens ()
+  (overlook-service-test--agent '((id . "sage"))
+    (let (shown (overlook-service--asked nil) (opened nil))
+      (cl-letf (((symbol-function 'overlook-service-call)
+                 (lambda (op args callback) (push (cons op (alist-get 'args args)) calls) (funcall callback nil)))
+                ((symbol-function 'overlook-service-buffer) (lambda (_) (and opened buffer)))
+                ((symbol-function 'display-buffer) (lambda (buffer &rest _) (push buffer shown))))
+        (overlook-service-ask "sage" "why?")
+        (should (equal calls '(("courier" (args . ["send" "sage" "why?"])))))
+        (should-not shown)
+        (setq opened t)
+        (overlook-service--show-asked)
+        (overlook-service--show-asked)
+        (should (equal shown (list buffer)))
+        (should-error (overlook-service-ask "sage" " ") :type 'user-error)))))
+
 ;;; overlook-service-test.el ends here
