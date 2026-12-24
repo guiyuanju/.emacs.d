@@ -53,6 +53,16 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
       (should (equal project "near"))
       (should (= (length calls) 1)))))
 
+(ert-deftest overlook-service-has-the-claude-accounts ()
+  (overlook-service-test--agent '((id . "a") (kind . "claude") (account . "home"))
+    (should-not (overlook-service--accounts))
+    (push '(accounts (claude (current . "home") (names "login" "home"))) overlook-service--view)
+    (should (equal (overlook-service--accounts) '("home" "login" "home")))
+    (overlook-service--sync-account buffer (car (overlook-service--agents)))
+    (should (equal overlook-agent-shell--claude-account "home"))
+    (overlook-service--accounts "login")
+    (should (equal calls '(("account" (kind . "claude") (name . "login")))))))
+
 (ert-deftest overlook-service-is-not-told-of-the-project-for-orphans ()
   (overlook-service-test--agent '((id . "a"))
     (cl-letf (((symbol-function 'overlook-orphan-project) (lambda () "main")))

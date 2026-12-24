@@ -520,6 +520,11 @@ authenticate with its own storage.
                                 :host "claude.ai" :user "account-name")))))
   ```
 
+  With `overlook-service-mode`, extra accounts belong in the service's
+  `accounts.json` instead. It then holds the choice, and
+  `overlook-agent-shell-claude-switch-account` changes it for the agents
+  started from the phone, by messages or on a schedule too.
+
 ## Extending
 
 Everything on the dashboard comes from hooks, and modules return data,

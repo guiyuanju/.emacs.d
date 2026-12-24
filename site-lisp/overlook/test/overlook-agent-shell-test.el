@@ -118,6 +118,31 @@ each environment gathered says how many were gathered so far."
       (should (overlook-agent-shell--current-usage-p "claude"))
       (should (equal (overlook-agent-shell--account-environment "codex" "/tmp/") nil)))))
 
+;; Where a service has the accounts, it is asked for them, told of a switch, and gives the token itself.
+(ert-deftest overlook-agent-shell-claude-accounts-of-a-service ()
+  (overlook-agent-shell-test-with-shell 'claude-code
+    (let* ((current "login") (serving t)
+           (overlook-agent-shell-claude-accounts '(("login") ("mine" . "tok")))
+           (overlook-agent-shell-claude-accounts-function
+            (lambda (&optional name)
+              (if name (setq current name) (list current "login" "home" "mine")))))
+      (cl-letf (((symbol-function 'overlook-session-host--serving-p) (lambda () serving)))
+        (should (equal (overlook-agent-shell-claude-accounts)
+                       '(("login") ("home" . elsewhere) ("mine" . "tok"))))
+        (overlook-agent-shell-claude-switch-account "home")
+        (should (equal (overlook-agent-shell-claude-current-account) "home"))
+        (should (overlook-agent-shell--current-usage-p "claude @home"))
+        (should-not (overlook-agent-shell--account-environment "claude" "/tmp/"))
+        (should (equal overlook-agent-shell--claude-account "home"))
+        ;; An agent it cannot start is not left to another account.
+        (setq serving nil)
+        (should-error (overlook-agent-shell--account-environment "claude" "/tmp/") :type 'user-error)
+        (overlook-agent-shell-claude-switch-account "mine")
+        (should (equal (overlook-agent-shell--account-environment "claude" "/tmp/")
+                       '("CLAUDE_CODE_OAUTH_TOKEN=tok")))
+        (overlook-agent-shell-claude-switch-account "login")
+        (should-not (overlook-agent-shell--account-environment "claude" "/tmp/"))))))
+
 (ert-deftest overlook-agent-shell-tracks-a-shell-started-any-way ()
   (overlook-agent-shell-test-with-shell 'claude-code
     (overlook-agent-shell--add-environment (list :context-buffer buffer))
