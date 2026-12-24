@@ -1712,6 +1712,18 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :custom
   (overlook-courier-gptel-history-directory (expand-file-name "courier-gptel/" iuiw-state-directory)))
 
+;; agent 跑在 launchd 托管的 overlook-sessiond 里，Emacs 退出或崩溃都不停，从看板恢复时接回原处；
+;; daemon 没跑时照旧由 Emacs 直接启动。安装：overlookd 仓库的 install.sh。
+(use-package overlook-session-host
+  :ensure nil
+  :load-path "site-lisp/overlook"
+  :after agent-shell
+  :demand t
+  :custom
+  (overlook-session-host-program (expand-file-name "~/.local/bin/overlook-sessiond"))
+  :config
+  (overlook-session-host-mode 1))
+
 ;; 手机上看 agent、批准、发 prompt：页面由 launchd 托管的 overlook-remoted（Go）提供，Emacs 只经 unix socket 连上它；
 ;; M-x overlook-remote-bridge-url 复制带 token 的地址。安装和更新见 site-lisp/overlook/remote/README.md。
 ;; 让 Mac 保持唤醒由 daemon 负责（caffeinate），在菜单栏 overlook-menubar 里开关。
