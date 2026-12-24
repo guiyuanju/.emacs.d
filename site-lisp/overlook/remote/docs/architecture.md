@@ -7,7 +7,7 @@ daemon). This file says who owns what, how data moves, and why.
 ## Components
 
 ```
-Safari (page: ES modules, Framework7)
+Safari (page: ES modules, no framework)
    │  HTTPS or HTTP: snapshot GETs, writes, one SSE stream per page
    ▼
 overlook-remoted (Go)

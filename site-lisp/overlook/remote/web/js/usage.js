@@ -74,7 +74,7 @@ function summary() {
   return box;
 }
 function trend() {
-  const box = section("Daily consumption", "Tap a day to inspect its token breakdown.");
+  const box = section("Daily consumption");
   const chart = el("div", "usage-trend"); chart.setAttribute("aria-label", "Daily consumption chart");
   const max = Math.max(1, ...report.daily.map((x) => value(x.tokens)));
   const selected = el("p", "usage-inspect"); selected.setAttribute("aria-live", "polite");
@@ -98,7 +98,7 @@ function trend() {
   box.append(chart, axis, selected); return box;
 }
 function heatmap() {
-  const box = section("When you use agents", "Average per weekday and 2-hour slot. Completed days only; tap a cell for details.");
+  const box = section("When you use agents", "Average per weekday and 2-hour slot, completed days only.");
   const grid = el("div", "usage-heat");
   const selected = el("p", "usage-inspect"); selected.setAttribute("aria-live", "polite");
   grid.append(el("span"));
@@ -128,7 +128,7 @@ function heatmap() {
   box.append(grid, scale, selected); return box;
 }
 function ranking(title, entries, key) {
-  const box = section(title, key ? "Tap to filter all charts. Bars show token composition." : "Sessions remain here after they are closed.");
+  const box = section(title, key ? "Tap one to filter every chart." : "");
   if (!entries.length) { box.append(el("p", "usage-caption", "No records in this period.")); return box; }
   const max = Math.max(1, ...entries.map((x) => value(x.tokens)));
   const sorted = [...entries].sort((a, b) => value(b.tokens) - value(a.tokens) || a.key.localeCompare(b.key));
@@ -149,7 +149,7 @@ function ranking(title, entries, key) {
   };
   fill(false); box.append(rows);
   if (entries.length > 5) {
-    const more = el("button", "link usage-more", `Show all ${entries.length}`); more.type = "button";
+    const more = el("button", "quiet usage-more", `Show all ${entries.length}`); more.type = "button";
     let all = false; more.onclick = () => { all = !all; fill(all); more.textContent = all ? "Show less" : `Show all ${entries.length}`; }; box.append(more);
   }
   return box;
@@ -187,7 +187,7 @@ async function load(force = false) {
     if (current.signal.aborted) return;
     const previous = displayedFilters ? ` Still showing: ${displayedDescription()}.` : "";
     status.replaceChildren(el("span", "", `Consumption unavailable: ${error.message}.${previous} `));
-    const retry = el("button", "link", "Retry"); retry.type = "button"; retry.onclick = () => load(true); status.append(retry);
+    const retry = el("button", "quiet", "Retry"); retry.type = "button"; retry.onclick = () => load(true); status.append(retry);
   } finally {
     if (controller === current) { controller = null; root.setAttribute("aria-busy", "false"); }
   }

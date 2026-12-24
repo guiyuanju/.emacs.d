@@ -19,22 +19,37 @@ test("expandNodes replaces same references and fails on unknown hashes", () => {
   assert.deepEqual(model.expandNodes([{ same: "ha" }], known), [first[0]]);
 });
 
-test("nodePath and findNodes count each conversation once", () => {
-  const tree = [node("p", { children: [node("r", { children: [node("x")] })] })];
-  assert.deepEqual(model.nodePath("x", tree).map((item) => item.id), ["p", "r", "x"]);
-  assert.equal(model.nodePath("gone", tree), null);
-  const project = { children: [
-    { kind: "agent", conversation: "a", status: "working" },
-    { kind: "group", children: [{ kind: "agent", conversation: "b", status: "working" },
-      { kind: "agent", conversation: "a", status: "working" }, { kind: "agent", conversation: "c", status: "waiting" }] },
-    { kind: "saved", status: "working" }, { kind: "agent", conversation: "d", status: "idle" }] };
-  assert.deepEqual(model.agentSummary(project), [["working", 2], ["waiting", 1]]);
-  assert.deepEqual(model.agentSummary({ children: [] }), []);
+test("agents are listed once with their place, and sorted by what they ask of you", () => {
+  const sections = [{ kind: "group", children: [{ kind: "project", title: "api", children: [
+    { kind: "folder", title: "wt", branch: "fix", children: [{ id: 1, kind: "agent", conversation: "a", status: "working" }] },
+    { id: 2, kind: "agent", conversation: "b", status: "idle", choices: [{}] }, { id: 3, kind: "saved", status: "saved" },
+    { id: 4, kind: "agent", conversation: "c", status: "idle", unreadCount: 2 }, { id: 5, kind: "agent", conversation: "d", status: "idle" }] }] },
+    { kind: "group", children: [{ id: 6, kind: "persona", persona: "Scout", children: [{ id: 7, kind: "agent", conversation: "e", status: "failed" }] },
+      { id: 1, kind: "agent", conversation: "a", status: "working" }] }];
+  const entries = model.agentEntries(sections);
+  assert.equal(entries.length, 6);
+  assert.deepEqual(entries.map((entry) => entry.project || entry.persona), ["", "api", "api", "api", "api", "Scout"]);
+  const buckets = model.agentBuckets(entries);
+  assert.deepEqual(Object.fromEntries(Object.entries(buckets).map(([name, list]) => [name, list.map((entry) => entry.node.id)])),
+    { needs: [2, 7], working: [1], fresh: [4], idle: [5], saved: [3] });
+});
+
+test("a project page flattens files by checkout and tasks by depth", () => {
+  const file = (id, extra) => ({ id, title: id, kind: "file", diff: true, ...extra });
+  const project = { kind: "project", title: "p", children: [
+    { kind: "folder", title: "main", branch: "main", children: [{ kind: "agent" },
+      { kind: "repo", title: "app", branch: "main", children: [{ kind: "folder", title: "src", children: [file("a.js")] }, file("b.js", { subtitle: "lib/" })] }] },
+    { kind: "repo", title: "clean", branch: "x", commands: [{ name: "delete" }], children: [] }, { kind: "repo", title: "quiet", children: [] },
+    { kind: "tasks", children: [{ id: "t1", kind: "todo", children: [{ id: "t2", kind: "todo" }] }] }] };
+  assert.deepEqual(model.changeGroups(project).map(({ node, files }) => [node.title, files.map((item) => item.folder + item.node.title)]),
+    [["app", ["src/a.js", "lib/b.js"]], ["clean", []]]);
+  assert.deepEqual(model.todoEntries(project.children).map(({ node, depth }) => [node.id, depth]), [["t1", 0], ["t2", 1]]);
+  assert.deepEqual(model.diffStat("--- a\n+++ b\n@@\n-x\n+y\n+z"), { added: 2, removed: 1 });
 });
 
 test("dashboard helpers order, date and label", () => {
   assert.deepEqual([{ children: [{ kind: "usage" }] }, { children: [{ kind: "project" }] }, { children: [{ kind: "persona" }] },
-    { children: [{ kind: "tasks" }] }].map(model.sectionTab), ["usage", "projects", "personas", "inbox"]);
+    { children: [{ kind: "tasks" }] }].map(model.sectionTab), ["usage", "projects", "agents", "projects"]);
   assert.deepEqual(model.stableProjects([{ id: "z", title: "Zulu", kind: "project" }, { id: "r", title: "R", kind: "text" },
     { id: "a", title: "Alpha", kind: "project" }]).map((item) => item.id), ["a", "r", "z"]);
   assert.equal(model.dueLabel("2026-11-12", new Date(2026, 10, 12)).label, "Due today");
@@ -44,33 +59,15 @@ test("dashboard helpers order, date and label", () => {
   assert.equal(model.resetLabel(now / 1000 + 90 * 60, now), "1h 30m");
   assert.equal(model.resetLabel(now / 1000 + 26 * 3600, now), "1d 2h");
   assert.equal(model.resetLabel("2h 10m", now), "2h 10m");
-  assert.equal(model.shownBranch({ kind: "repo", title: "main", branch: "main" }), null);
-  assert.equal(model.shownBranch({ kind: "repo", title: "api", branch: "fix" }, "fix"), null);
-  assert.equal(model.shownBranch({ kind: "repo", title: "web", branch: "hotfix" }, "fix"), "hotfix");
-  const sections = [{ id: "p", title: "Personas", children: [{ kind: "persona", persona: "S" }] },
-    { id: "j", title: "Projects", children: [{ kind: "project" }] }, { id: "u", title: "Usage", children: [{ kind: "usage" }] }];
-  assert.deepEqual(model.orderSections(sections).map((section) => section.id), ["u", "j", "p"]);
-  assert.equal(model.attentionNodes([{ children: [{ conversation: "a", status: "waiting" }, { conversation: "b", choices: [{}] },
-    { conversation: "c", status: "idle" }, { status: "failed" }] }]).length, 2);
   assert.equal(model.personaStatus({ children: [{ conversation: "a", status: "done" }, { conversation: "b", status: "working" }] }), "working");
   assert.equal(model.personaStatus({ children: [] }), "offline");
-  assert.equal(model.unreadOf({ children: [{ conversation: "a", unreadCount: 2 }, { conversation: "b", unreadCount: 3 }] }), 5);
-});
-
-test("group sections split conversations, tasks, code and resources", () => {
-  const project = { kind: "project", children: [{ kind: "agent" }, { kind: "saved" }, { kind: "todo" }, { kind: "repo" },
-    { kind: "text", children: [{ kind: "x", diff: true }] }, { kind: "text" }] };
-  assert.deepEqual(model.groupSections(project).map(([title, nodes]) => [title, nodes.length]),
-    [["Conversations", 2], ["To do", 1], ["Code & changes", 2], ["Resources", 1]]);
-  assert.deepEqual(model.groupSections({ kind: "persona", children: [{ kind: "agent" }, { kind: "saved" }] }).map(([title]) => title),
-    ["Conversations", "Saved conversations"]);
 });
 
 test("routes keep the old query strings", () => {
   assert.deepEqual(model.parseRoute("?agent=conversation-1"), { conversation: "conversation-1", node: null, tab: null });
   assert.deepEqual(model.parseRoute("?node=abc"), { conversation: null, node: "abc", tab: null });
   assert.deepEqual(model.parseRoute("?conversation=c"), { conversation: "c", node: null, tab: null });
-  assert.equal(model.parseRoute("?tab=inbox").tab, "inbox");
+  assert.equal(model.parseRoute("?tab=inbox").tab, "projects", "the old Inbox tab");
   assert.equal(model.parseRoute("?tab=bogus").tab, null);
   assert.equal(model.formatRoute({ tab: "agents" }), "");
   assert.equal(model.formatRoute({ node: "abc", tab: "projects" }), "?node=abc&tab=projects");
@@ -111,7 +108,6 @@ test("deltas skip items below the loaded history floor and history pages prepend
   assert.deepEqual(added, [3]);
   assert.equal(held.history, null);
   assert.deepEqual(model.sortedItems(held).map((item) => item.item), [3, 10]);
-  assert.equal(model.latestItemSeq(held), 6);
 });
 
 test("earlier is dropped once items arrive", () => {
@@ -119,6 +115,12 @@ test("earlier is dropped once items arrive", () => {
   assert.equal(held.earlier.reply, "r");
   model.applyDelta(held, { epoch: "e1", seq: 6, known: "k", items: [{ item: 1, seq: 6, type: "prompt", text: "p" }] });
   assert.equal(held.earlier, null);
+});
+
+test("turnText joins the replies of the turn an end closes", () => {
+  const held = model.conversationFromSnapshot(snapshot([{ item: 1, type: "text", text: "old" }, { item: 2, type: "end" }, { item: 3, type: "prompt", text: "q" },
+    { item: 4, type: "text", text: "a" }, { item: 5, type: "tool" }, { item: 6, type: "text", text: "b" }, { item: 7, type: "end" }]));
+  assert.equal(model.turnText(held, 7), "a\n\nb");
 });
 
 test("toolRuns finds runs of three or more completed tools", () => {
@@ -141,10 +143,7 @@ test("slash commands, drafts and labels", () => {
   assert.deepEqual(model.confirmStyle("Delete <file>?"), { label: "Delete", danger: true });
   assert.deepEqual(model.confirmStyle("Close agent X?"), { label: "Close", danger: false });
   assert.deepEqual(model.confirmStyle("Proceed?", "Go", true), { label: "Go", danger: true });
-  const settings = [{ id: "model", label: "Model", value: "opus", choices: [{ value: "opus", name: "Opus" }] }];
-  assert.equal(model.actionLabel("model", settings), "Model · Opus");
-  assert.equal(model.actionLabel("close", settings), "Close agent");
-  assert.equal(model.actionLabel("custom", settings), "custom");
+  assert.equal(model.settingValueName({ value: "opus", choices: [{ value: "opus", name: "Opus" }] }), "Opus");
   assert.match(model.randomKey(), /^[0-9a-f]{32}$/);
   assert.equal(model.longContent("x\n".repeat(19)), true);
   assert.equal(model.longContent("short"), false);

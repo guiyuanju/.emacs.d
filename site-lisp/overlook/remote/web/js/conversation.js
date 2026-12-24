@@ -1,15 +1,16 @@
 // The conversation page: header, activity feed, history paging, live answers and the read position.
 import { api } from "js/api.js";
 import { state, holdConversation, remember, draft, on } from "js/state.js";
-import { $, el, toast, viewState, actionSheet, imageStrip, messageTime, personaProfile, preloader, confirmAction } from "js/ui.js";
-import { markdownHtml, enhanceCodeBlocks, foldContent, diffPre } from "js/markdown.js";
+import { $, el, button, patch, glyph, spinner, toast, viewState, menu, openSheet, imageStrip, messageTime, personaAvatar, confirmAction } from "js/ui.js";
+import { markdownHtml, enhanceCodeBlocks, foldContent, copyButton, diffPre } from "js/markdown.js";
 import { connected, connectionFailure, setEmacs } from "js/shell.js";
-import { panelContainer } from "js/dashboard.js";
+import { otherAgents, switcherRows, nodeOfConversation } from "js/dashboard.js";
+import { nodeMenuItems, choiceClass } from "js/commands.js";
 import { syncCompose, sessionAction, renderSlashCommands, focusCompose, sessionBusy } from "js/compose.js";
-import { conversationFromSnapshot, applyDelta, applyHistory, sortedItems, toolRuns, statusLabel, streamQuery,
-  actionLabel, randomKey, fileSize } from "js/model.js";
+import { conversationFromSnapshot, applyDelta, applyHistory, sortedItems, toolRuns, statusLabel, settingValueName,
+  actionLabels, randomKey, fileSize, diffStat, turnText, needsAnswer } from "js/model.js";
 
-let stream = null;
+let live = null;
 let generation = 0;
 // The page shown: conversation id, rendered nodes by item id, and whether the first render happened.
 let view = null;
@@ -23,6 +24,15 @@ on("sent", (id) => {
   renderEchoes(state.conversations.get(id));
   scrollToBottom();
 });
+on("dashboard", () => { if (view) renderOthers(); });
+
+// The Back button counts the other agents waiting for you.
+function renderOthers() {
+  const count = otherAgents(view.id).needs.length;
+  $("back-badge").hidden = !count;
+  $("back-badge").textContent = String(count);
+  $("back").setAttribute("aria-label", count ? `Back, ${count} waiting for you` : "Back");
+}
 
 function renderEchoes(held) {
   if (!held) return;
@@ -42,34 +52,31 @@ function renderEchoes(held) {
   });
   $("d-feed").querySelectorAll(":scope > .local-echo").forEach((node) => node.remove());
   for (const echo of current.echoes) {
-    const node = el("div", "item prompt local-echo", echo.text);
-    if (echo.status === "sending" || echo.status === "failed") {
-      const status = el("span", "delivery-status");
-      status.setAttribute("role", "status");
-      if (echo.status === "sending") status.append(preloader(), "Sending…");
-      else {
-        status.classList.add("delivery-failed");
-        status.textContent = "Send failed · " + echo.error;
-      }
-      node.append(status);
+    const node = el("div", "item prompt local-echo", el("div", "bubble", echo.text));
+    const status = el("span", "delivery-status");
+    status.setAttribute("role", "status");
+    if (echo.status === "sending") status.append(spinner(), "Sending…");
+    else if (echo.status === "failed") {
+      status.classList.add("error");
+      status.append("Send failed · " + echo.error);
     }
-    messageTime(node, echo.at);
+    node.append(status.childNodes.length ? status : messageTime(echo.at) || "");
     $("d-feed").append(node);
   }
   if (current.echoes.length) $("d-feed").querySelector(":scope > .view-state")?.remove();
 }
 
-export function showConversation(id, liveStream) {
-  stream = liveStream;
+export function showConversation(id) {
   const mine = ++generation;
   if (!itemViews.has(id)) remember(itemViews, id, new Map(), 32);
   view = { id, generation: mine, nodes: new Map(), ready: false, loadingHistory: false, historyRevision: 0, presentedSeq: 0, headerKey: "" };
   $("d-feed").replaceChildren();
-  $("d-live").replaceChildren();
+  patch($("d-live"), []);
   $("d-earlier").hidden = true;
   $("history-controls").hidden = true;
   $("persona-profile").hidden = true;
-  $("heading").replaceChildren(el("span", "navigation-title", "Conversation"), el("span", "navigation-subtitle", "Loading…"));
+  $("heading").replaceChildren(el("span", "navigation-title", nodeOfConversation(id)?.title || "Conversation"));
+  renderOthers();
   const held = state.conversations.get(id);
   if (held) {
     holdConversation(held);
@@ -87,10 +94,8 @@ export function leaveConversation() {
   for (const item of itemViews.get(view?.id)?.values() || []) { clearTimeout(item.timer); item.timer = null; }
   generation++;
   view = null;
-}
-
-function openStream(held) {
-  stream.open(streamQuery({ conversation: held.id, after: held.seq, known: held.known, epoch: held.epoch }));
+  $("back-badge").hidden = true;
+  $("back").setAttribute("aria-label", "Back");
 }
 
 async function loadSnapshot(mine, retries = 0) {
@@ -116,14 +121,14 @@ function reset(snapshot) {
   view.presentedSeq = 0;
   $("d-feed").replaceChildren();
   present(held, { first });
-  openStream(held);
+  live.subscribe();
 }
 
 export function conversationEvent(name, data) {
   if (!view) return;
   if (name === "gone") {
     if (data.conversation !== view.id) return;
-    stream.close();
+    live.close();
     connectionFailure({ code: "gone" });
     return;
   }
@@ -132,7 +137,7 @@ export function conversationEvent(name, data) {
   const held = state.conversations.get(view.id);
   const touched = held ? applyDelta(held, data) : null;
   if (touched === null) {
-    stream.close();
+    live.close();
     loadSnapshot(generation);
     return;
   }
@@ -149,8 +154,9 @@ function present(held, { first }) {
   renderHistoryControls();
   const position = state.conversationScroll.get(held.id);
   if (first && position && !position.pinned) {
-    $("detail").scrollTop = position.top;
-    onScroll();
+    $("detail").scrollTop = lastTop = position.top;
+    pinned = atBottom();
+    renderLatest();
   } else scrollToBottom();
   view.ready = true;
   markSeen();
@@ -174,9 +180,7 @@ function renderEarlier(held) {
   if (shown && $("d-reply").dataset.source !== earlier.reply) {
     $("d-reply").dataset.source = earlier.reply;
     $("d-reply").innerHTML = markdownHtml(earlier.reply);
-    const options = itemView(0);
-    enhanceCodeBlocks($("d-reply"), options);
-    foldContent($("d-reply"), earlier.reply, options);
+    enhanceCodeBlocks($("d-reply"), itemView(0));
     $("d-transcript").textContent = earlier.transcript || "";
   }
   const empty = $("d-feed").querySelector(":scope > .view-state");
@@ -212,17 +216,18 @@ function renderItem(item) {
   const options = itemView(item.item);
   node.item = item;
   switch (item.type) {
-    case "prompt": node.className = "item prompt"; node.textContent = item.text || ""; break;
     case "text": node.className = "item markdown"; renderReply(node, options); break;
     case "tool": renderTool(node, item, options); break;
-    case "end": node.className = "item end"; node.textContent = "End of turn"; break;
-    case "error": node.className = "item error"; node.textContent = item.text || ""; break;
-    default: node.className = "item"; node.textContent = item.text || item.title || ""; break;
-  }
-  if (!["tool", "text"].includes(item.type)) {
-    if (item.images?.length) node.append(imageStrip(item.images));
-    foldContent(node, item.text, options);
-    messageTime(node, item.createdAt);
+    case "end": renderEnd(node, item); break;
+    default: {
+      node.className = item.type === "prompt" ? "item prompt" : item.type === "error" ? "item error" : "item";
+      const bubble = el("div", item.type === "prompt" ? "bubble" : "", item.text || item.title || "");
+      foldContent(bubble, item.text, options);
+      node.replaceChildren(bubble);
+      if (item.images?.length) node.append(imageStrip(item.images));
+      const time = item.type === "prompt" && messageTime(item.createdAt);
+      if (time) node.append(time);
+    }
   }
   if (fresh) {
     let nextId = Infinity, next = null;
@@ -253,31 +258,34 @@ function renderReply(node, options) {
   node.innerHTML = markdownHtml(item.text);
   enhanceCodeBlocks(node, options);
   if (item.images?.length) node.append(imageStrip(item.images));
-  foldContent(node, item.text, options);
-  messageTime(node, item.createdAt);
 }
 
-const toolMarks = { pending: "○", in_progress: "◐", completed: "✓", failed: "✗" };
+// The end of a turn: when it was, and the whole reply to copy.
+function renderEnd(node, item) {
+  const held = shownConversation();
+  node.className = "item end";
+  node.replaceChildren(messageTime(item.createdAt) || "", copyButton("Copy", "quiet", () => turnText(held, item.item)));
+}
+
 const toolStates = { pending: "Waiting", in_progress: "Running", completed: "Done", failed: "Failed" };
 
 function renderTool(node, item, options) {
   node.className = "item tool " + (item.status || "");
-  const head = el("div", "tool-head");
-  head.append(el("span", "tool-mark", toolMarks[item.status] || "•"), el("span", "", item.title || item.kind || "tool"),
-    el("span", "meta", toolStates[item.status] || item.status || ""));
-  const parts = [head];
+  const mark = ["pending", "in_progress"].includes(item.status) ? spinner() : glyph(item.status === "failed" ? "cross" : "check");
+  const state = el("span", "sr-only", toolStates[item.status] || item.status || "");
+  const line = [el("span", "tool-mark", mark), el("span", "tool-title", item.title || item.kind || "Tool"), state];
   if (item.diff) {
-    const details = el("details");
+    const { added, removed } = diffStat(item.diff);
+    line.push(el("span", "changes", added ? el("span", "added", `+${added}`) : null, removed ? el("span", "removed", `−${removed}`) : null), glyph("chevron"));
+    const details = el("details", "", el("summary", "tool-line", ...line));
+    // A diff is drawn when first opened.
+    const draw = () => { if (details.open && details.children.length < 2) details.append(diffPre(item.diff)); };
     details.open = options.diffOpen;
-    details.addEventListener("toggle", () => { options.diffOpen = details.open; });
-    details.append(el("summary", "", "View changes"), diffPre(item.diff));
-    parts.push(details);
-  }
-  if (item.images?.length) parts.push(imageStrip(item.images));
-  if (item.status === "failed") parts.push(el("p", "inline-feedback error", "This action failed. Review the agent’s response before continuing."));
-  node.replaceChildren(...parts);
-  foldContent(node, [item.title, item.diff].filter(Boolean).join("\n"), options);
-  messageTime(node, item.createdAt);
+    details.addEventListener("toggle", () => { options.diffOpen = details.open; draw(); });
+    draw();
+    node.replaceChildren(details);
+  } else node.replaceChildren(el("div", "tool-line", ...line));
+  if (item.images?.length) node.append(imageStrip(item.images));
 }
 
 // Collapses runs of three or more adjacent completed tools into a disclosure.
@@ -288,13 +296,15 @@ function groupTools() {
     group.replaceWith(...[...group.children].filter((child) => child.tagName !== "SUMMARY"));
   }
   const children = [...feed.children];
-  const items = children.map((child) => child.item || {});
+  // A tool that never reported its end is over once its turn is.
+  const ended = children.findLastIndex((child) => child.item?.type === "end");
+  const items = children.map(({ item = {} }, index) => index < ended && item.type === "tool" && item.status !== "failed" ? { ...item, status: "completed" } : item);
   for (const [start, length] of toolRuns(items)) {
     const run = children.slice(start, start + length);
     const group = el("details", "tool-group");
     group.firstTool = run[0];
     group.open = open.has(run[0]);
-    group.append(el("summary", "", `${length} completed actions`));
+    group.append(el("summary", "tool-line", el("span", "tool-mark", glyph("check")), el("span", "tool-title", `${length} steps`), glyph("chevron")));
     run[0].before(group);
     group.append(...run);
   }
@@ -307,10 +317,9 @@ export function renderHistoryControls(error = "") {
   controls.hidden = !held?.history?.hasMore && !error;
   if (controls.hidden) return;
   if (held?.history?.hasMore) {
-    const button = el("button", "link", view.loadingHistory ? "Loading earlier messages…" : "Load earlier messages");
-    button.disabled = view.loadingHistory;
-    button.onclick = loadEarlier;
-    controls.append(button);
+    const more = button(view.loadingHistory ? "Loading earlier messages…" : "Load earlier messages", "quiet", loadEarlier);
+    more.disabled = view.loadingHistory;
+    controls.append(more);
   }
   if (error) controls.append(el("p", "error", error));
 }
@@ -350,62 +359,72 @@ function renderHeader(conversation) {
   const key = JSON.stringify(conversation);
   if (key === view.headerKey) return;
   const title = conversation.title || conversation.persona || "Conversation";
-  const subtitle = [conversation.persona, conversation.provider || "Agent", statusLabel(conversation.status)].filter(Boolean).join(" · ");
-  const info = el("button", "navigation-info");
-  info.setAttribute("aria-label", `${title}. Conversation information`);
+  const status = conversation.status || "idle";
+  const full = Number.isFinite(conversation.context) ? Math.round(conversation.context) : null;
+  const subtitle = el("span", "navigation-subtitle", el("i", "state-" + status),
+    [statusLabel(status), conversation.persona || conversation.project].filter(Boolean).join(" · "));
+  if (full !== null) {
+    const context = el("span", full >= 80 ? "warning" : "", ` · ${full}%`);
+    context.id = "context";
+    context.title = "Context window used";
+    subtitle.append(context);
+  }
+  const info = el("button", "navigation-info", el("span", "navigation-title", title), subtitle);
+  info.setAttribute("aria-label", `${title}, ${statusLabel(status)}. Switch agent`);
   info.setAttribute("aria-haspopup", "dialog");
-  info.append(el("span", "navigation-title", title), el("span", "navigation-subtitle", subtitle));
-  info.onclick = () => showInfo();
+  info.onclick = showSwitcher;
   $("heading").replaceChildren(info);
   $("persona-profile").hidden = !conversation.persona;
-  $("persona-profile").replaceChildren(...(conversation.persona ? [...personaProfile(conversation.persona, conversation.description).children] : []));
-  $("text").placeholder = conversation.persona ? `Message ${conversation.persona}` : "Message";
-  const context = Number.isFinite(conversation.context);
-  $("context").hidden = !context;
-  $("context").textContent = context ? `${Math.round(conversation.context)}%` : "";
-  const controls = conversation.controls || {};
-  const actions = [...(controls.steer ? ["steer"] : []), ...(controls.actions || [])];
-  const menu = $("session-menu");
-  menu.hidden = !actions.length;
-  menu.setAttribute("aria-label", "Conversation actions");
-  menu.onclick = () => sessionMenu(title, actions);
+  if (conversation.persona) {
+    $("persona-profile").replaceChildren(personaAvatar(conversation.persona), el("h2", "", conversation.persona),
+      conversation.description ? el("p", "", conversation.description) : "");
+  }
+  const more = $("session-menu");
+  more.hidden = false;
+  more.setAttribute("aria-label", "Conversation actions");
+  more.onclick = sessionMenu;
   renderSlashCommands();
   renderLive(conversation);
   view.headerKey = key;
 }
 
-function sessionMenu(title, actions) {
-  if (sessionBusy()) return;
-  const id = view.id;
-  const settings = shownConversation()?.conversation.controls?.settings || [];
-  actionSheet(actions.map((action) => ({
-    text: actionLabel(action, settings),
-    color: ["stop", "restart", "close"].includes(action) ? "red" : undefined,
-    onClick: () => {
-      if (view?.id !== id) return;
-      const setting = settings.find((item) => item.id === action);
-      if (!setting) { sessionAction(action, $("session-menu")); return; }
-      actionSheet(setting.choices.map((choice) => ({
-        text: (choice.value === setting.value ? "✓ " : "") + choice.name,
-        onClick: () => { if (view?.id === id && choice.value !== setting.value) sessionAction(action, $("session-menu"), choice.value); },
-      })), `Choose ${setting.label.toLowerCase()}`);
-    },
-  })), title);
+// The other live agents, to move between without going back to the list.
+function showSwitcher() {
+  const { all } = otherAgents(view.id);
+  const sheet = openSheet("Switch to", { className: "tall switcher" });
+  if (all.length) patch(sheet.body, switcherRows(all));
+  else sheet.body.append(el("p", "empty", "No other agents are running."));
 }
 
-function showInfo() {
+const destructive = ["stop", "restart", "close"];
+
+function sessionMenu() {
   const conversation = shownConversation()?.conversation;
-  if (!conversation) return;
-  const container = panelContainer($("heading"), { id: conversation.id, title: "Conversation information" }, {}, "Conversation information");
-  if (conversation.persona) container.append(personaProfile(conversation.persona, conversation.description));
-  else container.append(el("h2", "info-title", conversation.title || "Conversation"));
+  if (!conversation || sessionBusy()) return;
+  const id = view.id;
+  const controls = conversation.controls || {};
+  const settings = controls.settings || [];
+  const here = (run) => () => { if (view?.id === id) run(); };
+  const actions = [...(controls.steer && draft(id).text.trim() ? ["steer"] : []), ...(controls.actions || [])];
+  // Settings first: they are what a running session is opened for.
+  const items = [...actions.filter((action) => settings.some((item) => item.id === action)), ...actions.filter((action) => !settings.some((item) => item.id === action))]
+    .map((action) => {
+      const setting = settings.find((item) => item.id === action);
+      if (!setting) return { text: actionLabels[action] || action, danger: destructive.includes(action), onClick: here(() => sessionAction(action, $("session-menu"))) };
+      return { text: setting.label, value: settingValueName(setting), onClick: here(() => menu(setting.label, setting.choices.map((choice) => ({
+        text: choice.name, checked: choice.value === setting.value,
+        onClick: here(() => { if (choice.value !== setting.value) sessionAction(action, $("session-menu"), choice.value); }),
+      })))) };
+    });
+  // What the dashboard offers for this agent, but for killing it where it can be closed.
+  const node = nodeOfConversation(id);
+  if (node) items.push(...nodeMenuItems({ ...node, commands: node.commands?.filter((command) => command.name !== "kill" || !actions.includes("close")) }));
   const details = el("dl", "conversation-info");
-  for (const [label, value] of [["Conversation", conversation.persona ? conversation.title : null], ["Provider", conversation.provider],
-    ["Status", statusLabel(conversation.status)], ["Project", conversation.project], ["Folder", conversation.folder],
+  for (const [label, value] of [["Project", conversation.project], ["Folder", conversation.folder], ["Provider", conversation.provider],
     ["Context", Number.isFinite(conversation.context) ? `${Math.round(conversation.context)}% used` : null]]) {
     if (value) details.append(el("dt", "", label), el("dd", "", value));
   }
-  container.append(details);
+  menu(conversation.title || conversation.persona || "Conversation", items, details);
 }
 
 // Answers in flight: feedback text by [conversation, choices] signature.
@@ -425,41 +444,37 @@ export function renderLive(conversation) {
   for (const signature of permissionResponses.keys()) {
     if (JSON.parse(signature)[0] === id && signature !== activePermission) permissionResponses.delete(signature);
   }
+  const add = (key, sig, make) => parts.push({ key, sig: JSON.stringify([id, sig]), make });
   if (conversation.queueError) {
-    const failure = el("div", "item error", "Queued messages paused: " + conversation.queueError);
-    const retry = el("button", "", "Retry delivery");
-    retry.onclick = async () => {
-      retry.disabled = true;
-      try { await api.retry(id, keyFor(JSON.stringify(["retry", id, conversation.queueError]))); }
-      catch (error) { toast(error.message); retry.disabled = false; }
-    };
-    failure.append(retry);
-    parts.push(failure);
+    add("queue-error", conversation.queueError, () => {
+      const retry = button("Retry delivery", "soft small", async () => {
+        retry.disabled = true;
+        try { await api.retry(id, keyFor(JSON.stringify(["retry", id, conversation.queueError]))); }
+        catch (error) { toast(error.message, { error: true }); retry.disabled = false; }
+      });
+      return el("div", "item error", el("div", "", "Queued messages paused: " + conversation.queueError), retry);
+    });
   }
-  if (conversation.form?.answerable) parts.push(questionForm(conversation));
-  else if (choices.length) parts.push(permissionCard(conversation, choices));
+  if (conversation.form?.answerable) add("form", conversation.form, () => questionForm(conversation));
+  else if (choices.length) add("choices", [choices, conversation.brief], () => permissionCard(conversation, choices));
   else if (conversation.form || conversation.status === "waiting") {
-    const card = el("section", "permission-card");
-    card.append(el("h3", "", conversation.form ? "Answer in Emacs" : "Your attention is needed"),
-      el("p", "", (conversation.form?.message || conversation.brief || "The agent is waiting for you.")
-        + (conversation.form ? " · This question can only be answered in Emacs." : "")));
-    parts.push(card);
+    add("attention", [conversation.form?.message, conversation.brief], () => el("section", "card", el("h3", "", conversation.form ? "Answer in Emacs" : "Waiting for you"),
+      el("p", "", conversation.form?.message || conversation.brief || "Reply below to continue."),
+      conversation.form ? el("p", "", "This question can only be answered in Emacs.") : null));
   } else if (conversation.status === "working") {
-    const working = el("div", "working");
-    working.append(preloader(), el("span", "", conversation.brief || "Working…"));
-    parts.push(working);
+    parts.push({ key: "working", sig: id, make: () => el("div", "working", spinner(), el("span")),
+      update: (node) => { node.lastChild.textContent = conversation.brief || "Working…"; } });
   }
-  for (const item of conversation.queue || []) parts.push(queuedPrompt(id, item));
-  $("d-live").replaceChildren(...parts);
+  for (const item of conversation.queue || []) add("queue:" + item.id, item, () => queuedPrompt(id, item));
+  patch($("d-live"), parts);
+  $("d-feed").classList.toggle("resting", conversation.status !== "working");
   syncCompose();
   if (bottom) scrollToBottom();
+  else renderLatest();
 }
 
 function permissionCard(conversation, choices) {
   const id = conversation.id;
-  const card = el("section", "permission-card");
-  card.append(el("h3", "", "Your response is needed"),
-    el("p", "", conversation.brief || "The agent is waiting for your decision before it can continue. Review the choices below."));
   const row = el("div", "choices");
   const feedback = el("div", "inline-feedback");
   feedback.setAttribute("role", "status");
@@ -467,29 +482,28 @@ function permissionCard(conversation, choices) {
   const previous = permissionResponses.get(signature);
   if (previous) { feedback.textContent = previous; row.dataset.pending = "true"; }
   for (const choice of choices) {
-    const button = el("button", "", choice.label);
-    button.disabled = !!previous;
-    button.onclick = async () => {
+    const control = button(choice.label, choiceClass(choice, choices), async () => {
       if (row.dataset.pending) return;
       row.dataset.pending = "true";
       for (const other of row.children) other.disabled = true;
-      feedback.textContent = "Sending response…";
+      feedback.textContent = "Sending…";
       remember(permissionResponses, signature, feedback.textContent, 64);
       try {
         await api.choose(id, choice.key, keyFor(JSON.stringify([signature, choice.key])));
-        feedback.textContent = "Response sent. Waiting for the agent…";
+        feedback.textContent = "Sent. Waiting for the agent…";
         if (permissionResponses.has(signature)) permissionResponses.set(signature, feedback.textContent);
       } catch (error) {
-        feedback.textContent = "Response not sent · " + error.message;
+        feedback.textContent = "Not sent · " + error.message;
         permissionResponses.delete(signature);
         delete row.dataset.pending;
         for (const other of row.children) other.disabled = false;
       }
-    };
-    row.append(button);
+    });
+    control.disabled = !!previous;
+    row.append(control);
   }
-  card.append(row, feedback);
-  return card;
+  return el("section", "card", el("h3", "", "Permission needed"),
+    el("p", "", conversation.brief || "The agent is waiting for your decision."), row, feedback);
 }
 
 // A question form keeps its card while asked, so live updates keep picks, text and focus.
@@ -500,8 +514,8 @@ function questionForm(conversation) {
     if (JSON.parse(key)[0] === conversation.id && key !== signature) questionCards.delete(key);
   }
   if (questionCards.has(signature)) return questionCards.get(signature);
-  const card = el("section", "permission-card question-form");
-  card.append(el("h3", "", "Your response is needed"));
+  const card = el("section", "card question-form");
+  card.append(el("h3", "", "A question for you"));
   if (form.message) card.append(el("p", "question-description", form.message));
   const read = [];
   (form.fields || []).forEach((field, index) => {
@@ -557,61 +571,51 @@ function questionForm(conversation) {
     card.append(set);
   });
   const actions = el("div", "form-actions");
-  const submit = el("button", "primary", "Submit");
-  const decline = el("button", "", "Decline");
+  const submit = button("Submit", "solid", () => send("accept"));
+  const decline = button("Decline", "soft", () => send("decline"));
   const feedback = el("div", "inline-feedback");
   feedback.setAttribute("role", "status");
   const send = async (action) => {
     const body = { action };
     if (action === "accept") { body.values = {}; read.forEach((fn) => fn(body.values)); }
     submit.disabled = decline.disabled = true;
-    feedback.textContent = "Sending response…";
+    feedback.textContent = "Sending…";
     try {
       await api.answer(conversation.id, form.id, body, keyFor(JSON.stringify([signature, body])));
-      feedback.textContent = "Response sent. Waiting for the agent…";
+      feedback.textContent = "Sent. Waiting for the agent…";
     } catch (error) {
-      feedback.textContent = "Response not sent · " + error.message;
+      feedback.textContent = "Not sent · " + error.message;
       submit.disabled = decline.disabled = false;
     }
   };
-  submit.onclick = () => send("accept");
-  decline.onclick = () => send("decline");
-  actions.append(submit, decline);
+  actions.append(decline, submit);
   card.append(actions, feedback);
   remember(questionCards, signature, card, 16);
   return card;
 }
 
 function queuedPrompt(id, { id: queueId, text }) {
-  const node = el("div", "item prompt queued");
-  const actions = el("div", "queued-actions");
   const feedback = el("div", "inline-feedback");
   feedback.setAttribute("role", "status");
-  actions.append(el("small", "", "Waiting to send"));
   const withdraw = async (edit) => {
-    for (const button of actions.querySelectorAll("button")) button.disabled = true;
-    feedback.textContent = edit ? "Moving to draft…" : "Removing…";
+    for (const control of node.querySelectorAll("button")) control.disabled = true;
     try {
       await api.withdraw(id, queueId, keyFor(JSON.stringify(["withdraw", id, queueId])));
       if (edit) {
         const target = draft(id);
         target.text = (target.text.trim() ? target.text + "\n\n" : "") + text;
         target.revision++;
-        syncCompose(true);
+        syncCompose();
         focusCompose(id);
       }
       node.remove();
     } catch (error) {
       feedback.textContent = (error.code === "already_sent" ? "Already sent · " : "Could not change queue · ") + error.message;
-      for (const button of actions.querySelectorAll("button")) button.disabled = false;
+      for (const control of node.querySelectorAll("button")) control.disabled = false;
     }
   };
-  const edit = el("button", "", "Edit");
-  edit.onclick = () => withdraw(true);
-  const remove = el("button", "", "Remove");
-  remove.onclick = () => withdraw(false);
-  actions.append(edit, remove);
-  node.append(el("span", "", text), actions, feedback);
+  const node = el("div", "item prompt queued", el("div", "bubble", text), el("div", "queued-actions", el("span", "", "Queued"),
+    button("Edit", "quiet", () => withdraw(true)), button("Remove", "quiet", () => withdraw(false))), feedback);
   return node;
 }
 
@@ -622,16 +626,29 @@ export function atBottom() {
 
 export function scrollToBottom() {
   $("detail").scrollTop = $("detail").scrollHeight;
-  $("latest").hidden = true;
+  pinned = true;
+  renderLatest();
   markSeen();
 }
 
-let pinned = true;
+let pinned = true, lastTop = 0;
 function onScroll() {
-  pinned = atBottom();
+  const top = $("detail").scrollTop;
+  // Only scrolling up leaves the end: scroll anchoring also moves the page when an image arrives.
+  if (atBottom()) pinned = true;
+  else if (top < lastTop) pinned = false;
+  lastTop = top;
   if (pinned) markSeen();
+  renderLatest();
+}
+
+// The button back to the newest message; it says so when an answer is waiting there.
+function renderLatest() {
+  const conversation = shownConversation()?.conversation;
   $("latest").hidden = pinned || !view;
-  $("latest").style.bottom = ($("compose").getBoundingClientRect().height + 12) + "px";
+  const waiting = conversation && needsAnswer(conversation);
+  $("latest").classList.toggle("needs", !!waiting);
+  $("latest").querySelector("span").textContent = waiting ? "Answer needed" : "";
 }
 
 // Read positions of one conversation go at most this often while a reply streams; a held one goes on leaving or hiding.
@@ -680,25 +697,35 @@ async function onFileLink(event) {
   try {
     const file = await api.fileLink(view.id, link.dataset.file);
     if (!await confirmAction(`${file.name} · ${fileSize(file.size)}`, { title: "Download file?", label: "Download" })) return;
-    const anchor = el("a", "external");
+    const anchor = el("a");
     anchor.href = file.url;
     anchor.download = file.name;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
   } catch (error) {
-    toast(error.message);
+    toast(error.message, { error: true });
   } finally {
     fileAsked = false;
   }
 }
 
-export function installConversation() {
+export function installConversation(liveStream) {
+  live = liveStream;
   $("detail").addEventListener("scroll", onScroll, { passive: true });
   $("detail").addEventListener("click", onFileLink);
-  $("latest").onclick = () => { pinned = true; scrollToBottom(); };
-  if (window.ResizeObserver) new ResizeObserver(() => { if (pinned && view) scrollToBottom(); }).observe($("detail"));
+  // What is opened stays under the finger instead of being pushed up to keep the end in view.
+  $("d-feed").addEventListener("click", (event) => {
+    const toggle = event.target.closest("summary, .code-expand, .fold-toggle");
+    if (!toggle) return;
+    // A diff arrives after its row opened, so the height says nothing yet.
+    const opening = toggle.matches("summary") && !toggle.parentElement.open;
+    requestAnimationFrame(() => { pinned = !opening && atBottom(); renderLatest(); });
+  });
+  $("latest").onclick = scrollToBottom;
+  // The keyboard and a growing composer shrink the feed; stay at its end when there.
+  const observer = new ResizeObserver(() => { if (pinned && view?.ready) scrollToBottom(); });
+  observer.observe($("detail"));
+  // Images change the feed's height when they arrive.
+  observer.observe($("d-feed"));
 }
-
-// Test hook: the module's view state.
-export const debug = { get view() { return view; }, itemViews, renderItems: (items) => renderItems(shownConversation(), items) };

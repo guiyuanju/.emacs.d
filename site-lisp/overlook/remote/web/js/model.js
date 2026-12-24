@@ -80,23 +80,6 @@ export function unit(count, name) {
   return `${count} ${name}${count === 1 ? "" : "s"}`;
 }
 
-export function nodeCounts(node) {
-  const nodes = node.children || [];
-  return {
-    conversations: findNodes(nodes, (child) => child.kind === "agent" || child.kind === "saved").length,
-    tasks: findNodes(nodes, (child) => child.kind === "todo").length,
-    files: findNodes(nodes, (child) => child.kind === "file").length,
-  };
-}
-
-// [status, count] for working, waiting, failed and done conversations below node.
-export function agentSummary(node) {
-  const agents = findNodes(node.children, (child) => child.kind === "agent");
-  return ["working", "waiting", "failed", "done"]
-    .map((status) => [status, agents.filter((agent) => agent.status === status).length])
-    .filter(([, count]) => count > 0);
-}
-
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 // Projects sorted by name in the slots projects held; other nodes keep their place.
@@ -118,24 +101,84 @@ export function sectionRank(section) {
   return 2;
 }
 
-// Dashboard tabs; a section goes to the tab of what it holds, anything unrecognised to the inbox.
-export const TABS = [{ id: "agents", title: "Agents" }, { id: "projects", title: "Projects" },
-  { id: "personas", title: "Personas" }, { id: "inbox", title: "Inbox" }, { id: "usage", title: "Usage" }];
+// Dashboard tabs; a section goes to the tab of what it holds, anything unrecognised beside the projects.
+export const TABS = [{ id: "agents", title: "Agents" }, { id: "projects", title: "Projects" }, { id: "usage", title: "Usage" }];
 
 export function sectionTab(section) {
   const rank = sectionRank(section);
-  return rank === -1 ? "usage" : rank === 0 ? "projects" : rank === 1 ? "personas" : "inbox";
+  return rank === -1 ? "usage" : rank === 1 ? "agents" : "projects";
 }
 
-export function orderSections(sections) {
-  return sections.map((section, index) => ({ section, index }))
-    .sort((a, b) => sectionRank(a.section) - sectionRank(b.section) || a.index - b.index)
-    .map(({ section }) => section);
+const branchOf = (node) => ["repo", "folder"].includes(node.kind) && node.branch ? node.branch : "";
+
+// Every agent and saved conversation below nodes, once each, with where it lives: {node, project, persona, branch}.
+export function agentEntries(nodes) {
+  const found = new Map();
+  const visit = (items, context) => {
+    for (const node of items || []) {
+      const here = node.kind === "project" ? { ...context, project: nodeTitle(node) }
+        : node.kind === "persona" ? { ...context, persona: node.persona || nodeTitle(node) }
+        : { ...context, branch: branchOf(node) || context.branch };
+      if (node.conversation || node.kind === "saved") {
+        const key = node.conversation || node.id;
+        if (!found.has(key) || node.kind === "agent") found.set(key, { node, ...here, persona: here.persona || node.persona || "" });
+      }
+      visit(node.children, here);
+    }
+  };
+  visit(nodes, { project: "", persona: "", branch: "" });
+  return [...found.values()];
 }
 
-export function attentionNodes(sections) {
-  return findNodes(sections, (node) => !!node.conversation &&
-    (node.attention || node.choices?.length > 0 || ["waiting", "failed"].includes(node.status)));
+export const needsAnswer = (node) => node.choices?.length > 0 || ["waiting", "failed"].includes(node.status);
+
+// Agent entries by what they ask of you: an answer, nothing yet (working), reading, or nothing at all.
+export function agentBuckets(entries) {
+  const buckets = { needs: [], working: [], fresh: [], idle: [], saved: [] };
+  for (const entry of entries) {
+    const { node } = entry;
+    const bucket = node.kind === "saved" ? "saved" : needsAnswer(node) ? "needs" : node.status === "working" ? "working"
+      : node.attention || node.status === "done" || node.unreadCount > 0 ? "fresh" : "idle";
+    buckets[bucket].push(entry);
+  }
+  return buckets;
+}
+
+// The changed files of a project page: [{node, files: [{node, folder}]}] for each checkout below selected.
+// Plain folders only add to their files' paths; a checkout without changes is kept when it has commands.
+export function changeGroups(selected) {
+  const groups = [];
+  const visit = (container) => {
+    const group = { node: container, files: [] };
+    const nested = [];
+    groups.push(group);
+    const gather = (nodes, folder) => {
+      for (const node of nodes || []) {
+        if (node.kind === "repo" || (node.kind === "folder" && node.branch)) nested.push(node);
+        else if (node.kind === "file" || (node.diff && !node.children?.length)) group.files.push({ node, folder: node.subtitle || folder });
+        else if (node.kind === "folder") gather(node.children, folder + nodeTitle(node).replace(/\/?$/, "/"));
+      }
+    };
+    gather(container.children, "");
+    nested.forEach(visit);
+  };
+  visit(selected);
+  return groups.filter(({ node, files }) => files.length || (node !== selected && node.commands?.length));
+}
+
+// The todos below nodes as [{node, depth}], subtasks after their parent; tasks groups are looked through.
+export function todoEntries(nodes, depth = 0) {
+  return (nodes || []).flatMap((node) => node.kind === "todo" ? [{ node, depth }, ...todoEntries(node.children, depth + 1)]
+    : node.kind === "tasks" ? todoEntries(node.children, depth) : []);
+}
+
+export function diffStat(text) {
+  let added = 0, removed = 0;
+  for (const line of (text || "").split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) added++;
+    else if (line.startsWith("-") && !line.startsWith("---")) removed++;
+  }
+  return { added, removed };
 }
 
 export function dueLabel(value, now = new Date()) {
@@ -158,28 +201,6 @@ export function resetLabel(reset, now = Date.now()) {
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${rest}m` : `${rest}m`;
 }
 
-// A repo's branch, unless its title or the row above already names it.
-export function shownBranch(node, parentBranch) {
-  return node.kind === "repo" && node.branch && ![node.title, parentBranch].includes(node.branch) ? node.branch : null;
-}
-
-// Sections of a group page: [title, nodes] in display order.
-export function groupSections(selected) {
-  const conversations = [], saved = [], tasks = [], code = [], resources = [];
-  const containsDiff = (node) => node.diff || (node.children || []).some(containsDiff);
-  for (const node of selected.children || []) {
-    if (node.kind === "agent") conversations.push(node);
-    else if (node.kind === "saved") saved.push(node);
-    else if (node.kind === "todo" || node.kind === "tasks") tasks.push(node);
-    else if (["repo", "folder", "file"].includes(node.kind) || containsDiff(node)) code.push(node);
-    else resources.push(node);
-  }
-  const sections = selected.kind === "persona"
-    ? [["Conversations", conversations], ["Saved conversations", saved], ["To do", tasks], ["Code & changes", code], ["Resources", resources]]
-    : [["Conversations", [...conversations, ...saved]], ["To do", tasks], ["Code & changes", code], ["Resources", resources]];
-  return sections.filter(([, nodes]) => nodes.length);
-}
-
 export function personaStatus(node) {
   const conversations = (node.children || []).filter((child) => child.conversation);
   if (node.conversation) return node.status;
@@ -187,16 +208,12 @@ export function personaStatus(node) {
     || (conversations.length ? "idle" : "offline");
 }
 
-export function unreadOf(node) {
-  return Number(node.unreadCount) || (node.children || [])
-    .filter((child) => child.conversation).reduce((sum, child) => sum + (Number(child.unreadCount) || 0), 0);
-}
-
 // Routes are the old query strings: ?agent=<conversation> or ?node=<id>, the token stays in the hash.
 export function parseRoute(search) {
   const params = new URLSearchParams(search);
+  const tab = params.get("tab") === "inbox" ? "projects" : params.get("tab");
   return { conversation: params.get("agent") || params.get("conversation") || null, node: params.get("node") || null,
-    tab: TABS.some((tab) => tab.id === params.get("tab")) ? params.get("tab") : null };
+    tab: TABS.some((item) => item.id === tab) ? tab : null };
 }
 
 export function formatRoute(route) {
@@ -278,8 +295,6 @@ export function sortedItems(held) {
   return [...held.items.values()].sort((a, b) => a.item - b.item);
 }
 
-export const latestItemSeq = (held) => Math.max(0, ...[...held.items.values()].map((item) => item.seq || 0));
-
 // Runs of three or more adjacent completed tools, as [firstIndex, length] over items.
 export function toolRuns(items) {
   const runs = [];
@@ -291,6 +306,16 @@ export function toolRuns(items) {
   });
   flush(items.length);
   return runs;
+}
+
+// The assistant's text of the turn that item id ends.
+export function turnText(held, id) {
+  const texts = [];
+  for (const item of sortedItems(held).filter((candidate) => candidate.item < id).reverse()) {
+    if (item.type === "prompt" || item.type === "end") break;
+    if (item.type === "text" && item.text) texts.unshift(item.text);
+  }
+  return texts.join("\n\n");
 }
 
 export function longContent(text) {
@@ -321,16 +346,11 @@ export function confirmStyle(message, label, danger) {
   return { label: label || confirmLabels[inferred] || "Confirm", danger: danger ?? /delete|remove|kill|stop|restart/i.test(inferred || "") };
 }
 
-export const actionLabels = { steer: "Steer with current draft", stop: "Stop current task", reload: "Reload session",
+export const actionLabels = { steer: "Adjust with current draft", stop: "Stop", reload: "Reload session",
   restart: "New conversation", fork: "Fork conversation", close: "Close agent" };
 
 export function settingValueName(setting) {
   return setting.choices.find((choice) => choice.value === setting.value)?.name || setting.value || "Select";
-}
-
-export function actionLabel(action, settings) {
-  const setting = (settings || []).find((item) => item.id === action);
-  return setting ? `${setting.label} · ${settingValueName(setting)}` : actionLabels[action] || action;
 }
 
 // The file a link target names, for the download endpoint; null for web, mail and in-page links.
