@@ -51,12 +51,15 @@
 (declare-function agent-shell--make-acp-client "agent-shell" (&rest args))
 (declare-function agent-shell--current-shell "agent-shell" ())
 (declare-function agent-shell-session-id "agent-shell" ())
+(declare-function agent-shell--update-header-and-mode-line "agent-shell" ())
 (declare-function agent-shell--mcp-servers "agent-shell" ())
 (declare-function agent-shell--system-prompt "agent-shell" ())
 
 (defvar agent-shell--state)
 (defvar agent-ui-session)
 (defvar overlook-service-mode)
+(defvar overlook-agent-shell--claude-account)
+(defvar overlook-agent-shell-claude-accounts-function)
 
 (defvar overlook-service--process nil "The connection to the service, or nil.")
 (defvar overlook-service--timer nil "Timer connecting again, or nil.")
@@ -283,6 +286,26 @@ stand for the agent's."
       (unless (equal (buffer-name buffer) name)
         (overlook-agent-call buffer 'rename name)))))
 
+(defun overlook-service--accounts (&optional name)
+  "The (CURRENT . NAMES) of the Claude accounts the service knows, or nil.
+With NAME, have it start Claude agents as that one, whoever asks for them.
+For `overlook-agent-shell-claude-accounts-function'."
+  (if name
+      (overlook-service-call "account" `((args . ((kind . "claude") (name . ,name))))
+                             (lambda (_) (message "New Claude agents run as %s" name)))
+    (when-let* ((accounts (alist-get 'claude (alist-get 'accounts overlook-service--view))))
+      (cons (alist-get 'current accounts) (alist-get 'names accounts)))))
+
+(defun overlook-service--sync-account (buffer agent)
+  "Note in BUFFER the Claude account AGENT runs as."
+  (when-let* ((account (alist-get 'account agent))
+              ((equal (alist-get 'kind agent) "claude")))
+    (with-current-buffer buffer
+      (unless (equal overlook-agent-shell--claude-account account)
+        (setq overlook-agent-shell--claude-account account)
+        (when (derived-mode-p 'agent-shell-mode)
+          (agent-shell--update-header-and-mode-line))))))
+
 (defun overlook-service--adopt (buffer)
   "Tell the service of BUFFER's agent, which it runs without knowing it by name."
   (when-let* ((session (overlook-agent-session buffer))
@@ -313,6 +336,7 @@ stand for the agent's."
            (buffer
             (puthash session t overlook-service--known)
             (overlook-service--sync-project buffer agent)
+            (overlook-service--sync-account buffer agent)
             (overlook-service--sync-persona buffer agent)
             (overlook-service--sync-draft buffer agent))
            ((or (not overlook-service--opening) (gethash session overlook-service--known)))
@@ -322,6 +346,7 @@ stand for the agent's."
             (when (eql (alist-get 'clients agent) 0)
               (condition-case err
                   (when-let* ((buffer (overlook-service--open agent)))
+                    (overlook-service--sync-account buffer agent)
                     (overlook-service--sync-draft buffer agent))
                 (error (message "Cannot open %s: %s" (alist-get 'id agent)
                                 (error-message-string err)))))))))
@@ -640,7 +665,8 @@ TEXT defaults to the region.  NAME is read when there are several."
         (advice-add 'agent-shell-restart :around #'overlook-service--restart)
         (setq overlook-session-host-command-function #'overlook-service--command
               overlook-session-host-rejoin-function #'overlook-service--rejoin
-              overlook-agent-shell-config-function #'overlook-service--config)
+              overlook-agent-shell-config-function #'overlook-service--config
+              overlook-agent-shell-claude-accounts-function #'overlook-service--accounts)
         (dolist (buffer (overlook-agent-buffers))
           (with-current-buffer buffer (overlook-service--watch-kill)))
         (overlook-service--connect))
@@ -648,7 +674,8 @@ TEXT defaults to the region.  NAME is read when there are several."
     (advice-remove 'agent-shell-restart #'overlook-service--restart)
     (setq overlook-session-host-command-function nil
           overlook-session-host-rejoin-function #'overlook-session-host--resume-left
-          overlook-agent-shell-config-function nil)
+          overlook-agent-shell-config-function nil
+          overlook-agent-shell-claude-accounts-function nil)
     (overlook-service--disconnect))
   (overlook-refresh))
 

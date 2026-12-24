@@ -29,7 +29,7 @@
 
 (require 'overlook-usage)
 
-(defvar overlook-agent-shell-claude-accounts)
+(declare-function overlook-agent-shell-claude-accounts "overlook-agent-shell" ())
 (declare-function overlook-agent-shell--other-account "overlook-agent-shell" (account))
 
 (defcustom overlook-usage-subscription-interval 300
@@ -183,14 +183,14 @@
 (defun overlook-usage-subscription--poll ()
   "Start due quota requests for the configured accounts."
   (when overlook-usage-mode
-   (let ((accounts (and (boundp 'overlook-agent-shell-claude-accounts)
-                       overlook-agent-shell-claude-accounts)))
+   (let ((accounts (and (fboundp 'overlook-agent-shell-claude-accounts)
+                       (overlook-agent-shell-claude-accounts))))
     (dolist (entry (or accounts '((nil))))
       (let* ((identity (if (fboundp 'overlook-agent-shell--other-account)
                            (overlook-agent-shell--other-account (car entry))
                          (unless (eq entry (car accounts)) (car entry))))
              (row (if identity (concat "claude @" identity) "claude")))
-        (when (overlook-usage-subscription--due-p row)
+        (when (and (not (eq (cdr entry) 'elsewhere)) (overlook-usage-subscription--due-p row))
           (condition-case nil
               (let ((token (cdr entry)))
                 (if token
@@ -210,20 +210,20 @@
 
 (defun overlook-usage-subscription--merge (rows)
   "Overlay successful server readings on local ROWS."
-  (when (boundp 'overlook-agent-shell-claude-accounts)
+  (when (fboundp 'overlook-agent-shell-claude-accounts)
     (setq rows
           (seq-remove
            (lambda (row)
              (and (string-prefix-p "claude @" (car row))
                   (not (member (substring (car row) 8)
-                               (mapcar #'car overlook-agent-shell-claude-accounts)))))
+                               (mapcar #'car (overlook-agent-shell-claude-accounts))))))
            rows)))
   (maphash
    (lambda (name state)
      (when (and (or (not (string-prefix-p "claude @" name))
                     (member (substring name 8)
-                            (and (boundp 'overlook-agent-shell-claude-accounts)
-                                 (mapcar #'car overlook-agent-shell-claude-accounts))))
+                            (and (fboundp 'overlook-agent-shell-claude-accounts)
+                                 (mapcar #'car (overlook-agent-shell-claude-accounts)))))
                 (plist-get state :windows)
                 (or (not (equal name "codex"))
                     (equal (plist-get state :login) (overlook-usage-codex-login))))

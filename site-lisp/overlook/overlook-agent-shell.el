@@ -63,6 +63,7 @@
 
 (declare-function overlook-usage-claude-login "overlook-usage" ())
 (declare-function overlook-usage-codex-login "overlook-usage" ())
+(declare-function overlook-session-host--serving-p "overlook-session-host" ())
 (declare-function overlook-usage-save-claude "overlook-usage" (usage &optional account))
 
 (defcustom overlook-agent-shell-configs
@@ -99,6 +100,12 @@ identity as NAME for token accounts; configure them per machine."
   "Name of the account Claude agents start with; nil for the first."
   :type '(choice (const :tag "The first" nil) string)
   :group 'overlook)
+
+(defvar overlook-agent-shell-claude-accounts-function nil
+  "Function answering for the Claude accounts instead of the options, or nil.
+Called without arguments, it returns (CURRENT . NAMES), or nil to leave
+them to the options; called with a name, it has agents start as that one.
+Whoever sets it gives the agents their accounts.")
 
 (defvar-local overlook-agent-shell--claude-account nil
   "Name of the Claude account this shell's agent runs as, or nil.")
@@ -500,14 +507,31 @@ Each image is as `overlook-agent-shell--image' gives it."
 
 ;;; Claude accounts
 
+(defun overlook-agent-shell--claude-elsewhere ()
+  "The (CURRENT . NAMES) of accounts others than the options answer for, or nil."
+  (and overlook-agent-shell-claude-accounts-function
+       (funcall overlook-agent-shell-claude-accounts-function)))
+
+(defun overlook-agent-shell-claude-accounts ()
+  "The Claude accounts there are, as in the option of this name.
+The token of one only known elsewhere is the symbol `elsewhere'."
+  (if-let* ((elsewhere (overlook-agent-shell--claude-elsewhere)))
+      (cons (list (cadr elsewhere))
+            (mapcar (lambda (name)
+                      (or (assoc name (cdr overlook-agent-shell-claude-accounts))
+                          (cons name 'elsewhere)))
+                    (cddr elsewhere)))
+    overlook-agent-shell-claude-accounts))
+
 (defun overlook-agent-shell-claude-current-account ()
   "Name of the account Claude agents start with now."
-  (or (car (assoc overlook-agent-shell-claude-account overlook-agent-shell-claude-accounts))
+  (or (car (overlook-agent-shell--claude-elsewhere))
+      (car (assoc overlook-agent-shell-claude-account overlook-agent-shell-claude-accounts))
       (caar overlook-agent-shell-claude-accounts)))
 
 (defun overlook-agent-shell-claude-account-identity (account)
   "Return the identity behind Claude authentication entry ACCOUNT."
-  (let ((entry (assoc account overlook-agent-shell-claude-accounts)))
+  (let ((entry (assoc account (overlook-agent-shell-claude-accounts))))
     (if (and entry (not (cdr entry)))
         (or (and (fboundp 'overlook-usage-claude-login)
                  (overlook-usage-claude-login))
@@ -518,7 +542,7 @@ Each image is as `overlook-agent-shell--image' gives it."
   "Return ACCOUNT's identity unless it is the default account."
   (let ((identity (overlook-agent-shell-claude-account-identity account))
         (default (overlook-agent-shell-claude-account-identity
-                  (caar overlook-agent-shell-claude-accounts))))
+                  (caar (overlook-agent-shell-claude-accounts)))))
     (unless (equal identity default) identity)))
 
 (defun overlook-agent-shell-claude-switch-account (account)
@@ -526,16 +550,26 @@ Each image is as `overlook-agent-shell--image' gives it."
   (interactive
    (list (completing-read (format "Claude account (now %s): "
                                   (overlook-agent-shell-claude-current-account))
-                          (mapcar #'car overlook-agent-shell-claude-accounts) nil t)))
-  (setq overlook-agent-shell-claude-account account)
-  (overlook-refresh)
-  (message "New Claude agents run as %s" account))
+                          (mapcar #'car (overlook-agent-shell-claude-accounts)) nil t)))
+  (if (overlook-agent-shell--claude-elsewhere)
+      (funcall overlook-agent-shell-claude-accounts-function account)
+    (setq overlook-agent-shell-claude-account account)
+    (overlook-refresh)
+    (message "New Claude agents run as %s" account)))
 
 (defun overlook-agent-shell--account-environment (name _root)
   "The entry giving Claude agent NAME its account's token, and note the account."
   (when (and (equal name "claude") (derived-mode-p 'agent-shell-mode))
     (let* ((account (overlook-agent-shell-claude-current-account))
-           (token (cdr (assoc account overlook-agent-shell-claude-accounts))))
+           (token (cdr (assoc account (overlook-agent-shell-claude-accounts)))))
+      (when (overlook-agent-shell--claude-elsewhere)
+        (cond
+         ;; The service starts it, with the token.
+         ((and (not (file-remote-p default-directory)) (overlook-session-host--serving-p))
+          (setq token nil))
+         ((eq token 'elsewhere)
+          (user-error "Only overlook-sessiond can start an agent as %s, and only on this machine"
+                      account))))
       (setq overlook-agent-shell--claude-account account)
       (when token
         (list (concat "CLAUDE_CODE_OAUTH_TOKEN="
