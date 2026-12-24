@@ -142,6 +142,11 @@ string for a metric without a bar."
   :type '(repeat function)
   :group 'overlook)
 
+(defvar overlook-usage-source-function nil
+  "Function returning the usage rows, in place of all that finds them here.
+Its rows are as in `overlook-usage-functions'.  A name may carry the
+account it stands for as text property `overlook-account'.")
+
 (defvar overlook-usage--rows nil
   "Plan usage as `overlook-usage-functions' last returned it.")
 
@@ -346,7 +351,8 @@ account `overlook-usage-accounts' gives, else the one it is logged in as."
          (account (if at
                       (substring-no-properties name (+ at 2))
                     (let ((row (substring-no-properties name)))
-                      (or (alist-get row overlook-usage-accounts nil nil #'equal)
+                      (or (get-text-property 0 'overlook-account name)
+                          (alist-get row overlook-usage-accounts nil nil #'equal)
                           (when-let* ((login (alist-get row overlook-usage-login-functions
                                                         nil nil #'equal)))
                             (funcall login)))))))
@@ -477,7 +483,8 @@ a started request."
 
 (defun overlook-usage--poll ()
   "Call the pollers whose interval has passed."
-  (pcase-dolist (`(,function . ,interval) overlook-usage--pollers)
+  (pcase-dolist (`(,function . ,interval)
+                 (unless overlook-usage-source-function overlook-usage--pollers))
     (when (and (>= (- (float-time) (gethash function overlook-usage--polled 0))
                    interval)
                (condition-case nil (funcall function) (error t)))
@@ -533,12 +540,15 @@ several rows of AGENT's, the account in use's.  Unknown usage is not."
 
 (defun overlook-usage-scan ()
   "Refresh plan usage and redraw the dashboard when it changed."
-  (let ((usage (mapcan (lambda (function)
-                         (let ((rows (ignore-errors (funcall function))))
-                           (if (stringp (car rows)) (list rows) (copy-sequence rows))))
-                       overlook-usage-functions)))
-    (dolist (function overlook-usage-filter-functions)
-      (setq usage (funcall function usage)))
+  (let ((usage (if overlook-usage-source-function
+                   (funcall overlook-usage-source-function)
+                 (mapcan (lambda (function)
+                           (let ((rows (ignore-errors (funcall function))))
+                             (if (stringp (car rows)) (list rows) (copy-sequence rows))))
+                         overlook-usage-functions))))
+    (unless overlook-usage-source-function
+      (dolist (function overlook-usage-filter-functions)
+        (setq usage (funcall function usage))))
     (unless (and (equal usage overlook-usage--rows)
                  (or (null usage) (equal overlook-usage--minute
                                          (floor (float-time) 60))))
@@ -582,8 +592,10 @@ several rows of AGENT's, the account in use's.  Unknown usage is not."
     (`(usage . ,name)
      (let* ((provider (overlook-usage--agent name))
             (at (string-search " @" name))
+            (row (car (assoc name overlook-usage--rows)))
             (account (if at (substring name (+ at 2))
-                       (alist-get name overlook-usage-accounts nil nil #'equal))))
+                       (or (and row (get-text-property 0 'overlook-account row))
+                           (alist-get name overlook-usage-accounts nil nil #'equal)))))
        (list :kind "usage" :title provider :provider provider :account account
              :windows
              (vconcat

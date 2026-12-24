@@ -45,7 +45,7 @@
 (require 'overlook-agent-shell)
 (require 'overlook-session-host)
 
-(declare-function overlook-usage-near-limit-p "overlook-usage" (agent))
+(declare-function overlook-usage-scan "overlook-usage" ())
 (declare-function acp--make-system-prompt-param "acp" (&rest args))
 (declare-function agent-shell-make-agent-config "agent-shell" (&rest args))
 (declare-function agent-shell--make-acp-client "agent-shell" (&rest args))
@@ -58,6 +58,8 @@
 (defvar agent-shell--state)
 (defvar agent-ui-session)
 (defvar overlook-service-mode)
+(defvar overlook-usage-mode)
+(defvar overlook-usage-source-function)
 (defvar overlook-agent-shell--claude-account)
 (defvar overlook-agent-shell-claude-accounts-function)
 
@@ -201,10 +203,7 @@ stand for the agent's."
          (frontend
           `((env . ((AGENT_UI_SESSION . "{id}")))
             (mcpServers . ,(vconcat (car session)))
-            ,@(acp--make-system-prompt-param :system-prompt (cadr session))
-            (limited . ,(vconcat (and (fboundp 'overlook-usage-near-limit-p)
-                                      (seq-filter #'overlook-usage-near-limit-p
-                                                  (alist-get 'kinds overlook-service--view))))))))
+            ,@(acp--make-system-prompt-param :system-prompt (cadr session)))))
     (unless (equal frontend overlook-service--frontend)
       (setq overlook-service--frontend frontend)
       (overlook-service-call "frontend" `((args . ,frontend))))))
@@ -383,6 +382,7 @@ For `overlook-agent-shell-claude-accounts-function'."
       (overlook-service--show-pending)
       (when (process-live-p overlook-service--process)
         (overlook-service--tell-frontend)))
+    (when (bound-and-true-p overlook-usage-mode) (overlook-usage-scan))
     (overlook-refresh)))
 
 (defun overlook-service--rejoin (sessions)
@@ -566,9 +566,71 @@ CALLBACK, if any, is called with its id."
   "Who spawned agent BUFFER and how many messages wait for it."
   (when-let* ((agent (overlook-service--agent buffer)))
     (let ((parent (alist-get 'parent agent))
-          (mail (or (alist-get 'mail agent) 0)))
-      (concat (if parent (propertize (concat " ← " parent) 'face 'shadow) "")
+          (mail (or (alist-get 'mail agent) 0))
+          (continue (alist-get 'continue agent)))
+      (concat (pcase (alist-get 'phase continue)
+                ('nil "")
+                ("quota" (propertize " awaiting quota" 'face 'warning))
+                ("waiting" (propertize (format-time-string
+                                        " continues %m-%d %H:%M"
+                                        (date-to-time (alist-get 'at continue)))
+                                       'face 'warning))
+                (_ (propertize " auto-continued" 'face 'warning)))
+              (if parent (propertize (concat " ← " parent) 'face 'shadow) "")
               (if (> mail 0) (propertize (format " ✉%d" mail) 'face 'warning) "")))))
+
+;; An agent goes on by itself once the quota of its account is back.
+
+(defun overlook-service--continue (buffer what)
+  "Have agent BUFFER go on by itself or not, as WHAT says.
+That is \"later\", when its quota resets, \"now\" or \"never\"."
+  (overlook-service-call
+   "continue" `((args . ((id . ,(alist-get 'id (overlook-service--agent buffer))) (do . ,what))))))
+
+(defun overlook-service-continue (&optional buffer)
+  "Have agent BUFFER go on by itself after its next quota reset, or no longer.
+Interactively it is the agent at point, or the current one."
+  (interactive)
+  (let ((buffer (or buffer (overlook-agent-at-point) (current-buffer))))
+    (unless (overlook-service--agent buffer)
+      (user-error "Not an agent that the service runs"))
+    (overlook-service--continue
+     buffer (if (alist-get 'continue (overlook-service--agent buffer)) "never" "later"))))
+
+(defun overlook-service--continue-commands (buffer)
+  "Commands about agent BUFFER going on by itself."
+  (when-let* ((agent (overlook-service--agent buffer)))
+    (let ((phase (alist-get 'phase (alist-get 'continue agent)))
+          (command (lambda (name label what)
+                     (list :name name :label label
+                           :run (lambda () (overlook-service--continue buffer what))))))
+      (cond ((member phase '("quota" "waiting"))
+             (list (funcall command "resume-now" "Continue now" "now")
+                   (funcall command "resume" "Cancel continuation" "never")))
+            ((and (not phase)
+                  (seq-some (lambda (row) (equal (alist-get 'kind row) (alist-get 'kind agent)))
+                            (alist-get 'quotas overlook-service--view)))
+             (list (funcall command "resume" "Continue after quota reset" "later")))))))
+
+(defun overlook-service--usage ()
+  "The quotas the service knows, for `overlook-usage-source-function'."
+  (mapcar
+   (lambda (row)
+     (let ((kind (alist-get 'kind row))
+           (account (alist-get 'account row))
+           (url (alist-get 'url row)))
+       (cons (propertize (if account (concat kind " @" account) kind)
+                         'overlook-account (or account (alist-get 'login row))
+                         'overlook-action (and url (lambda () (interactive) (browse-url-default-browser url)))
+                         'help-echo "RET opens the provider's usage page")
+             (mapcar (lambda (window)
+                       (list (alist-get 'label window) (alist-get 'used window)
+                             (if-let* ((text (alist-get 'text window)))
+                                 (propertize (concat text (if (alist-get 'stale row) " stale" ""))
+                                             'face (if (alist-get 'stale row) 'warning 'shadow))
+                               (alist-get 'resets window))))
+                     (alist-get 'windows row)))))
+   (alist-get 'quotas overlook-service--view)))
 
 (defun overlook-service--persona-p (item)
   "Non-nil when dashboard ITEM, a live or saved agent, runs a persona."
@@ -729,6 +791,7 @@ TEXT defaults to the region.  NAME is read when there are several."
    overlook-service-mode
    '((overlook-agent-changed-hook overlook-service--changed)
      (overlook-agent-row-marks overlook-service--mark)
+     (overlook-agent-command-functions overlook-service--continue-commands)
      (overlook-agent-hide-functions overlook-service--persona-p)
      (overlook-sections overlook-service--personas-section -9)
      (overlook-agent-save-functions overlook-service--saved)
@@ -739,6 +802,7 @@ TEXT defaults to the region.  NAME is read when there are several."
   (if overlook-service-mode
       (progn
         (overlook-session-host-mode 1)
+        (setq overlook-usage-source-function #'overlook-service--usage)
         (advice-add 'overlook-agent-kill :before #'overlook-service--end)
         (advice-add 'agent-shell-restart :around #'overlook-service--restart)
         (setq overlook-session-host-command-function #'overlook-service--command
@@ -748,6 +812,7 @@ TEXT defaults to the region.  NAME is read when there are several."
         (dolist (buffer (overlook-agent-buffers))
           (with-current-buffer buffer (overlook-service--watch-kill)))
         (overlook-service--connect))
+    (setq overlook-usage-source-function nil)
     (advice-remove 'overlook-agent-kill #'overlook-service--end)
     (advice-remove 'agent-shell-restart #'overlook-service--restart)
     (setq overlook-session-host-command-function nil
