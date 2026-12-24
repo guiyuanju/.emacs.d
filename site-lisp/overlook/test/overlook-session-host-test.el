@@ -64,6 +64,58 @@
          :state state :on-finished (lambda () (agent-shell--prompt-queue-process-next))))
       (should (equal (nreverse log) '((input-submitted . "hi") end (turn-complete) queue))))))
 
+(defun overlook-session-host-test--settled (state id result)
+  "Tell STATE's shell that request ID got RESULT elsewhere."
+  (overlook-session-host--ask-settled
+   `((:state . ,state)
+     (:acp-notification (method . "_overlook/ask_settled")
+                        (params (sessionId . "s") (requestId . ,id) (result . ,result))))))
+
+(ert-deftest overlook-session-host-takes-down-a-permission-answered-elsewhere ()
+  (let* (answers
+         (state (list (cons :client 'client)
+                      (cons :tool-calls '(("other" (:title . "x"))
+                                          ("t1" (:permission-request-id . "ask-1")))))))
+    (cl-letf (((symbol-function 'agent-shell--send-permission-response)
+               (lambda (&rest args) (push args answers))))
+      (should (overlook-session-host-test--settled
+               state "ask-1" '((outcome (outcome . "selected") (optionId . "yes")))))
+      (should (overlook-session-host-test--settled state "ask-1" nil))
+      (should (overlook-session-host-test--settled state "ask-gone" nil))
+      (should-not (overlook-session-host--ask-settled
+                   `((:state . ,state) (:acp-notification (method . "session/update"))))))
+    (should (equal (mapcar (lambda (args) (mapcar (lambda (key) (plist-get args key))
+                                                  '(:request-id :tool-call-id :option-id :cancelled)))
+                           (nreverse answers))
+                   '(("ask-1" "t1" "yes" nil) ("ask-1" "t1" nil t))))))
+
+(ert-deftest overlook-session-host-takes-down-a-form-answered-elsewhere ()
+  (with-temp-buffer
+    (let* (events
+           (form (lambda () (list (cons :status 'pending)
+                                  (cons :fields '(((:key . "q") (:type . single-select))
+                                                  ((:key . "m") (:type . multi-select)))))))
+           (state (list (cons :buffer (current-buffer)) (cons :client nil) (cons :active-requests nil)
+                        (cons :tool-calls nil)
+                        (cons :elicitations (list (cons "ask-1" (funcall form))
+                                                  (cons "ask-2" (funcall form)))))))
+      (cl-letf (((symbol-function 'acp-send-response) #'ignore)
+                ((symbol-function 'agent-shell-elicitation--settle) #'ignore)
+                ((symbol-function 'agent-shell-elicitation--render) #'ignore)
+                ((symbol-function 'agent-shell--jump-to-latest-pending-prompt-in-all-buffers) #'ignore)
+                ((symbol-function 'agent-shell--cancel-idle-timer) #'ignore)
+                ((symbol-function 'agent-shell--append-transcript) #'ignore)
+                ((symbol-function 'agent-shell-elicitation--make-settled-text) (lambda (_) ""))
+                ((symbol-function 'agent-shell--emit-event)
+                 (lambda (&rest args) (push (plist-get args :data) events))))
+        (overlook-session-host-test--settled
+         state "ask-1" '((action . "accept") (content (q . "red") (m . ["a" "b"]))))
+        (overlook-session-host-test--settled state "ask-2" nil))
+      (should (equal (mapcar (lambda (data) (map-elt data :action)) events) '(cancel accept)))
+      (let ((values (map-elt (cadr events) :values)))
+        (should (equal (map-elt values "q") "red"))
+        (should (equal (map-elt values "m") '("a" "b")))))))
+
 (defmacro overlook-session-host-test--rejoin (saved sessions &rest body)
   "Run BODY after rejoining SAVED agents given the daemon's SESSIONS.
 BODY sees the sessions `resumed' and projects `opened', latest first."

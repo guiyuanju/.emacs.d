@@ -819,6 +819,25 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
         (overlook-bridge-test--wait (lambda () (memq 'kill calls)))
         (should (equal (reverse calls) '((save t) kill)))))))
 
+(ert-deftest overlook-bridge-shows-the-agent-of-a-session ()
+  (overlook-bridge-test-with-daemon
+    (let ((overlook-agent-saved '(((session . "saved")))) calls)
+      (with-current-buffer overlook-bridge-test--agent
+        (setf (alist-get 'session overlook-agent-identity) (lambda () "live")))
+      (should (equal (plist-get (overlook-remote-bridge-conversation overlook-bridge-test--agent nil nil)
+                                :session)
+                     "live"))
+      (cl-letf (((symbol-function 'select-frame-set-input-focus) #'ignore)
+                ((symbol-function 'overlook-agent-visit) (lambda (buffer) (push buffer calls)))
+                ((symbol-function 'overlook-agent-resume-visit) (lambda (saved) (push saved calls))))
+        (should-not (overlook-bridge-test--result "session.show" '(:session "live")))
+        (overlook-bridge-test--wait (lambda () calls))
+        (should-not (overlook-bridge-test--result "session.show" '(:session "saved")))
+        (overlook-bridge-test--wait (lambda () (cdr calls)))
+        (should (equal calls (list '((session . "saved")) overlook-bridge-test--agent)))
+        (should (equal (overlook-bridge-test--error "session.show" '(:session "other"))
+                       '(404 "conversation_missing")))))))
+
 (ert-deftest overlook-bridge-sends-agent-row-marks-as-note ()
   (let ((buffer (generate-new-buffer "olb-note"))
         (overlook-agent-row-marks

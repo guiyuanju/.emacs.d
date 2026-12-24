@@ -777,7 +777,7 @@ Return RUN's outcome, or a confirm outcome with the first such question."
   (format "Close agent %s?%s Queued prompts will be discarded. %s"
           (overlook-remote-bridge--name buffer)
           (if (overlook-agent-ready-p buffer) "" " Its current work will stop.")
-          (if (overlook-agent-session buffer)
+          (if (overlook-agent-call buffer 'session)
               "This conversation will remain saved for resuming."
             "This agent has no resumable session and cannot be restored.")))
 
@@ -909,6 +909,23 @@ Return RUN's outcome, or a confirm outcome with the first such question."
              ,@(and (overlook-agent-p agent) (list :conversation (overlook-data-agent-id agent)))
              ,@(and (stringp draft) (list :draft (overlook-remote-bridge--text draft))))))))))
 
+(defun overlook-remote-bridge--show (params)
+  "Bring up Emacs with the agent of PARAMS' session, resuming a saved one."
+  (let* ((session (overlook-remote-bridge--string (alist-get 'session params)))
+         (buffer (seq-find (lambda (buffer) (equal (overlook-agent-session buffer) session))
+                           (overlook-agent-buffers)))
+         (saved (unless buffer
+                  (seq-find (lambda (saved) (equal (alist-get 'session saved) session))
+                            overlook-agent-saved))))
+    (unless (or buffer saved)
+      (overlook-remote-bridge--fail 404 "conversation_missing" "Emacs does not know that agent"))
+    ;; After the answer, as resuming takes a while.
+    (run-at-time 0 nil (lambda ()
+                         (select-frame-set-input-focus (selected-frame))
+                         (if buffer (overlook-agent-visit buffer)
+                           (overlook-agent-resume-visit saved))))
+    nil))
+
 (defun overlook-remote-bridge--diff (params)
   "Unified diff of PARAMS' row, cut to `overlook-remote-bridge-diff-size'."
   (let* ((row (overlook-remote-bridge--row params))
@@ -960,6 +977,7 @@ so bye is never written into the middle of a line."
     ("conversation.earlier" . overlook-remote-bridge--earlier)
     ("node.command" . overlook-remote-bridge--command)
     ("node.diff" . overlook-remote-bridge--diff)
+    ("session.show" . overlook-remote-bridge--show)
     ("emacs.restart" . overlook-remote-bridge--restart)
     ("ping" . ignore))
   "Requests the daemon may send, each (METHOD . FUNCTION of the params).")
