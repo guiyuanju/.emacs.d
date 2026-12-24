@@ -698,6 +698,21 @@ Agents are listed; usage and repos are not."
           (should (= (length sent) 1)))
       (kill-buffer agent))))
 
+(ert-deftest overlook-agent-notification-finds-a-renamed-agent ()
+  (let* ((agent (overlook-test--agent "claude"))
+         (name (buffer-name agent))
+         visited)
+    (unwind-protect
+        (cl-letf (((symbol-function 'overlook-agent-visit) (lambda (buffer) (push buffer visited)))
+                  ((symbol-function 'overlook-agent-buffers) (lambda (&rest _) (list agent)))
+                  ((symbol-function 'overlook-agent-session) (lambda (_) "s1")))
+          (with-current-buffer agent (rename-buffer (concat name ": title")))
+          (overlook-agent--visit-session "s1" name)
+          (should-error (overlook-agent--visit-session nil name) :type 'user-error)
+          (overlook-agent--visit-session nil (buffer-name agent))
+          (should (equal visited (list agent agent))))
+      (kill-buffer agent))))
+
 (ert-deftest overlook-agent-notifies-each-request-and-while-unfocused ()
   (let* ((agent (overlook-test--agent "claude"))
          (sent 0)

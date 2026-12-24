@@ -366,6 +366,16 @@ For an agent that is not running."
       (overlook-agent--notify (current-buffer)))
     (overlook-agent-changed)))
 
+(defun overlook-agent--visit-session (session name)
+  "Visit the agent of SESSION, or without one its buffer NAME.
+A buffer's name may follow its session's title."
+  (overlook-agent-visit (or (and session
+                                 (seq-find (lambda (buffer)
+                                             (equal (overlook-agent-session buffer) session))
+                                           (overlook-agent-buffers)))
+                            (get-buffer name)
+                            (user-error "Agent buffer is gone"))))
+
 (defun overlook-agent--notify-click (buffer)
   "Arguments for terminal-notifier making a click visit agent BUFFER.
 Nil unless this Emacs runs a server on a local socket.  terminal-notifier
@@ -379,7 +389,8 @@ runs only one click action, so the command raises Emacs itself."
           "-execute" (concat "/usr/bin/open -b org.gnu.Emacs; "
                              (mapconcat #'shell-quote-argument
                                         (list client "--socket-name" socket "--eval"
-                                              (format "(overlook-agent-visit (get-buffer %S))"
+                                              (format "(overlook-agent--visit-session %S %S)"
+                                                      (overlook-agent-session buffer)
                                                       (buffer-name buffer)))
                                         " ")))))
 
