@@ -249,5 +249,20 @@ its full path; one named after the base name alone is moved into it."
                 agent-shell-markdown--replace-image-link-lines))
   (advice-add pass :after #'iuiw-agent-shell--join-preview-lines))
 
+;; 上游 bug（131eed4 仍有）：列表项下一行直接是图片时，`agent-shell-markdown--frame-block' 补的空行
+;; 会带上 preview 属性，同样让 `agent-shell-markdown--pad-previews' 死循环。上游修复后删除。
+(defun iuiw-agent-shell--untag-preview-newlines (&rest _)
+  "Remove the preview property from newlines so padding can't loop.
+:before advice for `agent-shell-markdown--pad-previews'."
+  (save-excursion
+    (goto-char (point-min))
+    (while (search-forward "\n" nil t)
+      (when (get-text-property (1- (point)) 'agent-shell-markdown-preview)
+        (remove-text-properties (1- (point)) (point)
+                                '(agent-shell-markdown-preview nil))))))
+
+(advice-add 'agent-shell-markdown--pad-previews
+            :before #'iuiw-agent-shell--untag-preview-newlines)
+
 (provide 'iuiw-agent-shell)
 ;;; iuiw-agent-shell.el ends here
