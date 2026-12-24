@@ -5,6 +5,8 @@
 ;; f 共用），抓不到就用 RSS 内容；总结存进条目 metadata，之后打开文章直接显示。
 ;; elfeed-search 里按 a 给当前行（或 visual 选中的行）写一句话总结，显示在行尾；
 ;; 按 A 在右侧窗口把当前过滤出的条目汇总，有关注重点时按重点排；C-u A 先改重点。
+;; 摘要里按 m 标记感兴趣的条目（u 取消，U 全部取消），按 a 逐条抓原文写总结和解释，
+;; 没有标记时只处理当前行；q 回到摘要。
 ;; 后端：claude 和 codex 走 CLI（订阅额度），deepseek 走 gptel（API key），汇总时流式输出。
 ;; C-u a 临时换后端；gA 改默认。
 
@@ -24,6 +26,12 @@
 (declare-function gptel-request "gptel-request")
 (declare-function evil-define-key* "evil-core")
 (declare-function org-open-at-point "org")
+(declare-function make-xwidget "xwidget.c")
+(declare-function set-xwidget-query-on-exit-flag "xwidget.c")
+(declare-function xwidget-put "xwidget")
+(declare-function xwidget-webkit-execute-script "xwidget.c")
+(declare-function xwidget-webkit-goto-uri "xwidget.c")
+(declare-function org-link-make-string "ol")
 (defvar gptel-backend)
 (defvar gptel-model)
 (defvar gptel-use-tools)
@@ -74,6 +82,22 @@ nil uses the CLI's own default."
 (defconst iuiw-elfeed-ai--entry-prompt
   "用中文总结下面这篇文章，给 3 到 6 条要点，每条一行，以「- 」开头，只输出要点。
 不要编造原文没有的信息。")
+
+(defcustom iuiw-elfeed-ai-explain-max-chars 60000
+  "Widest article text sent for one explanation; a Chinese character counts as 2."
+  :type 'natural)
+
+(defcustom iuiw-elfeed-ai-explain-jobs 4
+  "Most entries explained at the same time."
+  :type 'natural)
+
+(defconst iuiw-elfeed-ai--explain-prompt
+  "用中文总结并解释下面这篇文章，读者对它感兴趣，但不熟悉背景。输出 Org 格式：
+先写一行「*总结*」，下面 3 到 6 条要点，每条以「- 」开头，写清关键事实、数字和结论；
+再空一行写「*解释*」，用几小段话讲明白来龙去脉、文中的术语和概念、为什么重要或有什么争议。
+总结只写原文有的内容；解释可以补充你确知的背景，凡是原文没有的都注明「（背景）」，不确定的不写。
+原文只有标题或很短时，直说信息不足，不要猜测内容。
+不要写标题行，不要用 Markdown，只输出正文。")
 
 (defconst iuiw-elfeed-ai--oneline-prompt
   "下面是若干篇文章，每篇以「## 编号」开头。为每篇写一句中文总结，不超过 40 字，
@@ -214,21 +238,41 @@ backend can stream; CALLBACK still gets the whole text."
 
 ;;; Text
 
-(defun iuiw-elfeed-ai--html-text (html &optional readable)
-  "Return plain text of HTML, the main article only when READABLE."
+(defconst iuiw-elfeed-ai--min-article 500
+  "Pages with less text than this are taken to load their article with scripts.")
+
+(defun iuiw-elfeed-ai--dom-text (dom)
+  "Return the plain text of DOM."
+  (let (parts)
+    (named-let walk ((node dom))
+      (cond ((stringp node) (push node parts))
+            ((memq (dom-tag node) '(script style noscript)))
+            (t (mapc #'walk (dom-children node)))))
+    (string-trim (replace-regexp-in-string
+                  "[ \t\n\r]+" " " (mapconcat #'identity (nreverse parts) " ")))))
+
+(defun iuiw-elfeed-ai--dom (html)
+  "Return HTML parsed."
   (with-temp-buffer
     (insert html)
-    (let ((dom (libxml-parse-html-region (point-min) (point-max))))
-      (when readable
-        (require 'eww)
-        (setq dom (or (ignore-errors (eww-readable-dom dom)) dom)))
-      (let (parts)
-        (named-let walk ((node dom))
-          (cond ((stringp node) (push node parts))
-                ((memq (dom-tag node) '(script style noscript)))
-                (t (mapc #'walk (dom-children node)))))
-        (string-trim (replace-regexp-in-string
-                      "[ \t\n\r]+" " " (mapconcat #'identity (nreverse parts) " ")))))))
+    (libxml-parse-html-region (point-min) (point-max))))
+
+(defun iuiw-elfeed-ai--readable-text (html)
+  "Return the text of what eww takes for the main article of HTML."
+  (require 'eww)
+  (let ((dom (iuiw-elfeed-ai--dom html)))
+    (iuiw-elfeed-ai--dom-text (or (ignore-errors (eww-readable-dom dom)) dom))))
+
+(defun iuiw-elfeed-ai--html-text (html &optional readable)
+  "Return plain text of HTML, the main article only when READABLE."
+  (if (not readable)
+      (iuiw-elfeed-ai--dom-text (iuiw-elfeed-ai--dom html))
+    ;; eww 有时只挑中标题（如 NHK），这时改用 <main>。
+    (let* ((text (iuiw-elfeed-ai--readable-text html))
+           (main (and (< (length text) iuiw-elfeed-ai--min-article)
+                      (car (dom-by-tag (iuiw-elfeed-ai--dom html) 'main))))
+           (whole (if main (iuiw-elfeed-ai--dom-text main) "")))
+      (if (> (length whole) (length text)) whole text))))
 
 (defun iuiw-elfeed-ai--rss-text (entry)
   "Return ENTRY's feed content as plain text."
@@ -237,19 +281,132 @@ backend can stream; CALLBACK still gets the whole text."
           ((eq (elfeed-entry-content-type entry) 'html) (iuiw-elfeed-ai--html-text content))
           (t (string-trim content)))))
 
+(defun iuiw-elfeed-ai--pdf-p (content)
+  "Return non-nil if CONTENT is a PDF."
+  (string-prefix-p "%PDF" content))
+
+;; elfeed 取回的内容已按文本解码，PDF 会损坏，所以重新下载。
+(defun iuiw-elfeed-ai--pdf-text (url callback)
+  "Call CALLBACK with the text of the PDF at URL, or nil without one."
+  (if (not (executable-find "pdftotext"))
+      (funcall callback nil)
+    (iuiw-elfeed-ai--run
+     (list "sh" "-c" "curl -sfL --max-time 180 -- \"$1\" | pdftotext -q - -" "sh" url)
+     "" (lambda (text _error) (funcall callback text)))))
+
+(defconst iuiw-elfeed-ai--render-jobs 3
+  "Most pages rendered in WebKit at the same time.")
+
+(defvar iuiw-elfeed-ai--rendering 0
+  "How many pages are being rendered.")
+
+(defvar iuiw-elfeed-ai--render-queue nil
+  "Pages waiting to be rendered, as (URL CALLBACK).")
+
+(defconst iuiw-elfeed-ai--render-js
+  "(function(){document.querySelectorAll('video,audio').forEach(function(e){e.pause();});
+if(location.href==='about:blank'||document.readyState!=='complete'||!document.body)return '0';
+return String(document.body.innerText.length);})()"
+  "Return the length of the page's text, 0 while it loads.")
+
+(defun iuiw-elfeed-ai--render-event (_xwidget type)
+  "Pass a script's result to its callback when TYPE says there is one."
+  (when (eq type 'javascript-callback)
+    (funcall (nth 3 last-input-event) (nth 4 last-input-event))))
+
+(defun iuiw-elfeed-ai--render (url callback)
+  "Load URL in a hidden WebKit, then call CALLBACK with its HTML, or nil.
+It shares the user's cookies with the other xwidget pages."
+  (if (not (and (featurep 'xwidget-internal) (display-graphic-p)))
+      (funcall callback nil)
+    (setq iuiw-elfeed-ai--render-queue
+          (append iuiw-elfeed-ai--render-queue (list (list url callback))))
+    (iuiw-elfeed-ai--render-next)))
+
+(defun iuiw-elfeed-ai--render-next ()
+  "Render the next queued page if a slot is free."
+  (when (and iuiw-elfeed-ai--render-queue
+             (< iuiw-elfeed-ai--rendering iuiw-elfeed-ai--render-jobs))
+    (pcase-let ((`(,url ,callback) (pop iuiw-elfeed-ai--render-queue))
+                (buf (generate-new-buffer " *iuiw-elfeed-ai-render*"))
+                (xw nil) (timer nil) (polls 0) (size 0) (same 0) (done nil))
+      (cl-incf iuiw-elfeed-ai--rendering)
+      (cl-labels
+          ((finish (html)
+             (unless done
+               (setq done t)
+               (when timer (cancel-timer timer))
+               (cl-decf iuiw-elfeed-ai--rendering)
+               ;; 不能在 xwidget 自己的回调里销毁它。
+               (run-at-time 0 nil (lambda () (when (buffer-live-p buf) (kill-buffer buf))))
+               (iuiw-elfeed-ai--render-next)
+               (funcall callback html)))
+           (check (result)
+             (let ((new (string-to-number (or result "0"))))
+               (setq same (if (and (> new 0) (= new size)) (1+ same) 0)
+                     size new)
+               ;; 字数连续 3 秒不变才算加载完：页面框架会先于正文出现。
+               (when (= same 3)
+                 (xwidget-webkit-execute-script
+                  xw "document.documentElement.outerHTML" #'finish))))
+           (poll ()
+             (if (or (> (cl-incf polls) 20) (not (buffer-live-p buf)))
+                 (finish nil)
+               (xwidget-webkit-execute-script xw iuiw-elfeed-ai--render-js #'check))))
+        (condition-case nil
+            (progn
+              (require 'xwidget)
+              (setq xw (make-xwidget 'webkit "elfeed-ai" 1000 1400 nil buf))
+              (set-xwidget-query-on-exit-flag xw nil)
+              (xwidget-put xw 'callback #'iuiw-elfeed-ai--render-event)
+              (xwidget-webkit-goto-uri xw url)
+              (setq timer (run-at-time 1 1 #'poll)))
+          (error (finish nil)))))))
+
 (defun iuiw-elfeed-ai--article (entry callback)
   "Call CALLBACK with ENTRY's article text, or nil when it can't be fetched."
-  (let ((cached (elfeed-deref (elfeed-meta entry :link-content)))
-        (link (elfeed-entry-link entry)))
-    (cond
-     (cached (funcall callback (iuiw-elfeed-ai--html-text cached t)))
-     ((not link) (funcall callback nil))
-     (t (elfeed-curl-retrieve
-         link
-         (lambda (success)
-           (let ((html (and success (buffer-string))))
-             (when html (setf (elfeed-meta entry :link-content) (elfeed-ref html)))
-             (funcall callback (and html (iuiw-elfeed-ai--html-text html t))))))))))
+  (let* ((cached (elfeed-deref (elfeed-meta entry :link-content)))
+         (link (elfeed-entry-link entry))
+         (pdf (or (and cached (iuiw-elfeed-ai--pdf-p cached))
+                  (and link (string-match-p "\\.pdf\\(?:[?#]\\|\\'\\)" link)))))
+    (cl-labels
+        ((keep (html)
+           (setf (elfeed-meta entry :link-content) (elfeed-ref html)))
+         (use (html)
+           (if (or (not link) (elfeed-meta entry :iuiw-rendered)
+                   (>= (length (iuiw-elfeed-ai--readable-text html))
+                       iuiw-elfeed-ai--min-article))
+               (funcall callback (iuiw-elfeed-ai--html-text html t))
+             (iuiw-elfeed-ai--render
+              link (lambda (rendered)
+                     (when rendered
+                       (keep rendered)
+                       (setf (elfeed-meta entry :iuiw-rendered) t))
+                     (funcall callback
+                              (iuiw-elfeed-ai--html-text (or rendered html) t)))))))
+      (cond
+       ((and pdf link) (iuiw-elfeed-ai--pdf-text link callback))
+       (cached (use cached))
+       ((not link) (funcall callback nil))
+       (t (elfeed-curl-retrieve
+           link
+           (lambda (success)
+             (let ((html (and success (buffer-string))))
+               (cond
+                ;; 网站拒绝抓取（如 403）时到此为止，不换浏览器去绕。
+                ((not html) (funcall callback nil))
+                ((iuiw-elfeed-ai--pdf-p html) (iuiw-elfeed-ai--pdf-text link callback))
+                (t (keep html) (use html)))))))))))
+
+(defun iuiw-elfeed-ai--best-text (entry callback)
+  "Call CALLBACK with (TEXT FULL) for ENTRY.
+FULL is non-nil when TEXT is the article, nil when it is the feed content."
+  (iuiw-elfeed-ai--article
+   entry
+   (lambda (article)
+     (let* ((rss (iuiw-elfeed-ai--rss-text entry))
+            (full (and article (> (length article) (max iuiw-elfeed-ai--min-article (length rss))))))
+       (funcall callback (if full article rss) full)))))
 
 ;;; Entry summary
 
@@ -303,13 +460,10 @@ backend can stream; CALLBACK still gets the whole text."
     (when (gethash entry iuiw-elfeed-ai--pending)
       (user-error "Already summarizing this entry"))
     (iuiw-elfeed-ai--set-status entry (cons backend "抓取原文…"))
-    (iuiw-elfeed-ai--article
+    (iuiw-elfeed-ai--best-text
      entry
-     (lambda (article)
-       (let* ((rss (iuiw-elfeed-ai--rss-text entry))
-              (full (and article (> (length article) (max 500 (length rss)))))
-              (text (if full article rss))
-              (note (if full "" "（仅基于 RSS 摘要）\n")))
+     (lambda (text full)
+       (let ((note (if full "" "（仅基于 RSS 摘要）\n")))
          (if (string-empty-p text)
              (progn (iuiw-elfeed-ai--set-status entry nil)
                     (message "elfeed AI: no text to summarize"))
@@ -423,6 +577,9 @@ backend can stream; CALLBACK still gets the whole text."
 (defvar-local iuiw-elfeed-ai--digest-args nil
   "The (BACKEND ENTRIES FILTER) of the digest in this buffer.")
 
+(defvar-local iuiw-elfeed-ai--explain-args nil
+  "The (BACKEND ENTRIES) of the explanations in this buffer.")
+
 (defun iuiw-elfeed-ai--link-id ()
   "Return the entry id of the elfeed link at point, or nil."
   (let ((link (org-element-lineage (org-element-context) '(link) t)))
@@ -456,15 +613,19 @@ The digest stays on the side."
       (save-excursion (goto-char pos) (org-open-at-point)))))
 
 (defun iuiw-elfeed-ai-digest-regenerate ()
-  "Write this digest again."
+  "Write this digest, or these explanations, again."
   (interactive)
-  (unless iuiw-elfeed-ai--digest-args
-    (user-error "This digest was loaded from a file; press A in elfeed for a new one"))
-  (apply #'iuiw-elfeed-ai--digest iuiw-elfeed-ai--digest-args))
+  (cond (iuiw-elfeed-ai--explain-args
+         (apply #'iuiw-elfeed-ai--explain iuiw-elfeed-ai--explain-args))
+        (iuiw-elfeed-ai--digest-args
+         (apply #'iuiw-elfeed-ai--digest iuiw-elfeed-ai--digest-args))
+        (t (user-error "This digest was loaded from a file; press A in elfeed for a new one"))))
 
 (defun iuiw-elfeed-ai-digest-edit-focus ()
   "Change the focus, then write this digest again."
   (interactive)
+  (unless iuiw-elfeed-ai--digest-args
+    (user-error "Only a digest made with A in elfeed has a focus to change"))
   (iuiw-elfeed-ai--read-focus)
   (iuiw-elfeed-ai-digest-regenerate))
 
@@ -485,8 +646,13 @@ The digest stays on the side."
     (kbd "M-RET") #'iuiw-elfeed-ai-digest-open
     (kbd "M-<return>") #'iuiw-elfeed-ai-digest-open
     "q" #'quit-window
+    "a" #'iuiw-elfeed-ai-digest-explain
+    "U" #'iuiw-elfeed-ai-digest-unmark-all
     "gr" #'iuiw-elfeed-ai-digest-regenerate
-    "e" #'iuiw-elfeed-ai-digest-edit-focus))
+    "e" #'iuiw-elfeed-ai-digest-edit-focus)
+  (evil-define-key* '(normal motion visual) iuiw-elfeed-ai-digest-mode-map
+    "m" #'iuiw-elfeed-ai-digest-mark
+    "u" #'iuiw-elfeed-ai-digest-unmark))
 
 (defun iuiw-elfeed-ai--read-focus ()
   "Ask for the digest focus and keep it."
@@ -559,6 +725,184 @@ With EDIT-FOCUS, change the focus first."
     (unless entries (user-error "No entries under this filter"))
     (when edit-focus (iuiw-elfeed-ai--read-focus))
     (iuiw-elfeed-ai--digest iuiw-elfeed-ai-backend entries elfeed-search-filter)))
+
+;;; Explaining marked digest items
+
+(defface iuiw-elfeed-ai-mark-face '((t :inherit warning))
+  "Face of the marked items in a digest.")
+
+(defun iuiw-elfeed-ai--line-item ()
+  "Return (ID TITLE NOTE) of the entry link on this line, or nil.
+NOTE is what the digest says about it after the link."
+  (save-excursion
+    (beginning-of-line)
+    (when (search-forward "[[elfeed:" (line-end-position) t)
+      (goto-char (match-beginning 0))
+      (when-let* ((id (iuiw-elfeed-ai--link-id)))
+        (let ((link (org-element-context)))
+          (list id
+                (if-let* ((beg (org-element-property :contents-begin link)))
+                    (buffer-substring-no-properties
+                     beg (org-element-property :contents-end link))
+                  (cdr id))
+                (string-trim (buffer-substring-no-properties
+                              (org-element-property :end link) (line-end-position))
+                             "[：: \t]+")))))))
+
+(defun iuiw-elfeed-ai--marks (&optional beg end)
+  "Return the mark overlays between BEG and END, in buffer order."
+  (sort (seq-filter (lambda (ov) (overlay-get ov 'iuiw-elfeed-ai-item))
+                    (overlays-in (or beg (point-min)) (or end (point-max))))
+        (lambda (a b) (< (overlay-start a) (overlay-start b)))))
+
+(defun iuiw-elfeed-ai--set-marks (marking)
+  "Mark the items on the selected lines, or unmark them unless MARKING.
+Without a region, do this line and move to the next."
+  (let* ((region (use-region-p))
+         (beg (if region (region-beginning) (point)))
+         (end (if region (region-end) (1+ (point))))
+         (found nil))
+    (save-excursion
+      (goto-char beg)
+      (beginning-of-line)
+      (while (and (< (point) end) (not (eobp)))
+        (when-let* ((item (iuiw-elfeed-ai--line-item)))
+          (setq found t)
+          (mapc #'delete-overlay
+                (iuiw-elfeed-ai--marks (line-beginning-position) (line-end-position)))
+          (when marking
+            (let ((ov (make-overlay (line-beginning-position) (line-end-position))))
+              (overlay-put ov 'iuiw-elfeed-ai-item item)
+              (overlay-put ov 'evaporate t)
+              (overlay-put ov 'face 'iuiw-elfeed-ai-mark-face)
+              (overlay-put ov 'before-string
+                           (propertize "● " 'face 'iuiw-elfeed-ai-mark-face)))))
+        (forward-line)))
+    (unless found (user-error "这里没有条目链接"))
+    (if region (deactivate-mark) (forward-line))
+    (message "已标记 %d 条，按 a 总结和解释" (length (iuiw-elfeed-ai--marks)))))
+
+(defun iuiw-elfeed-ai-digest-mark ()
+  "Mark the item on this line, or those in the region, to be explained."
+  (interactive nil iuiw-elfeed-ai-digest-mode)
+  (iuiw-elfeed-ai--set-marks t))
+
+(defun iuiw-elfeed-ai-digest-unmark ()
+  "Unmark the item on this line, or those in the region."
+  (interactive nil iuiw-elfeed-ai-digest-mode)
+  (iuiw-elfeed-ai--set-marks nil))
+
+(defun iuiw-elfeed-ai-digest-unmark-all ()
+  "Unmark every item."
+  (interactive nil iuiw-elfeed-ai-digest-mode)
+  (mapc #'delete-overlay (iuiw-elfeed-ai--marks)))
+
+(defun iuiw-elfeed-ai--item-entry (item)
+  "Return the elfeed entry of ITEM, an (ID TITLE NOTE).
+Another machine may have fetched it; then make one up from the id, which
+usually ends in the article's URL."
+  (pcase-let ((`(,id ,title ,_) item))
+    (or (elfeed-db-get-entry id)
+        (elfeed-entry--create
+         :id id :title title
+         :link (and (string-match-p "\\`https?://" (cdr id)) (cdr id))))))
+
+(defun iuiw-elfeed-ai--org-body (text)
+  "Return TEXT without headings and Markdown bold, to go under a heading."
+  (replace-regexp-in-string
+   "\\*\\*\\([^*\n]+\\)\\*\\*" "*\\1*"
+   (replace-regexp-in-string "^\\(?:\\*+\\|#+\\) +" "" (string-trim text))))
+
+(defun iuiw-elfeed-ai--explain-entry (backend entry note callback)
+  "Have BACKEND explain ENTRY, then call CALLBACK with the text to show.
+NOTE is the digest's line about it, sent when the article can't be fetched."
+  (iuiw-elfeed-ai--best-text
+   entry
+   (lambda (text full)
+     (let* ((text (if full text (concat note "\n" text)))
+            (sent (truncate-string-to-width text iuiw-elfeed-ai-explain-max-chars))
+            (cut (< (length sent) (length text))))
+       (iuiw-elfeed-ai--request
+        backend t
+        (format "%s\n\n标题：%s\n%s\n\n%s" iuiw-elfeed-ai--explain-prompt
+                (elfeed-entry-title entry)
+                (cond ((not full) "没抓到原文，下面是已有的简介，当作原文：")
+                      (cut "原文（太长，只有开头部分）：")
+                      (t "原文："))
+                sent)
+        (lambda (reply error)
+          (funcall callback
+                   (if reply
+                       (concat (if full "" "（没抓到原文，仅基于简介）\n")
+                               (if cut
+                                   (format "（原文太长，只读了前 %d%%）\n"
+                                           (/ (* 100 (length sent)) (length text)))
+                                 "")
+                               (iuiw-elfeed-ai--org-body reply))
+                     (format "失败：%s" error)))))))))
+
+(defun iuiw-elfeed-ai--explain (backend entries)
+  "Explain each of ENTRIES with BACKEND, under its own heading in the main area.
+ENTRIES are (ENTRY . NOTE), see `iuiw-elfeed-ai--explain-entry'."
+  (let ((buf (get-buffer-create "*elfeed-explain*"))
+        (args (list backend entries))
+        queue)
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (iuiw-elfeed-ai-digest-mode)
+        (setq iuiw-elfeed-ai--explain-args args)
+        (insert (format "#+title: 总结和解释 · %d 条 · %s\n" (length entries) backend))
+        (pcase-dolist (`(,entry . ,note) entries)
+          (insert (format "\n* %s\n"
+                          (org-link-make-string
+                           (format "elfeed:%s#%s" (car (elfeed-entry-id entry))
+                                   (cdr (elfeed-entry-id entry)))
+                           (elfeed-entry-title entry))))
+          (let ((beg (point-marker)))
+            (insert "生成中…")
+            (push (list entry note beg (point-marker)) queue)
+            (insert "\n")))
+        (setq queue (nreverse queue))
+        (goto-char (point-min))))
+    (select-window (iuiw-layout-display buf 'main))
+    ;; 重新生成会换掉 args，旧的一轮据此停下，不写进新内容。
+    (cl-labels ((current-p ()
+                  (and (buffer-live-p buf)
+                       (eq args (buffer-local-value 'iuiw-elfeed-ai--explain-args buf))))
+                (next ()
+                  (when-let* (((current-p))
+                              (job (pop queue)))
+                    (pcase-let ((`(,entry ,note ,beg ,end) job))
+                      (iuiw-elfeed-ai--explain-entry
+                       backend entry note
+                       (lambda (text)
+                         (when (current-p)
+                           (with-current-buffer buf
+                             (let ((inhibit-read-only t))
+                               (save-excursion
+                                 (goto-char beg)
+                                 (delete-region beg end)
+                                 (insert text))))
+                           (next))))))))
+      (dotimes (_ iuiw-elfeed-ai-explain-jobs) (next)))))
+
+(defun iuiw-elfeed-ai-digest-explain (&optional pick)
+  "Summarize and explain each marked item, or this line's when none is marked.
+With PICK, ask which backend to use."
+  (interactive "P" iuiw-elfeed-ai-digest-mode)
+  (let* ((marks (iuiw-elfeed-ai--marks))
+         (items (if marks
+                    (mapcar (lambda (ov) (overlay-get ov 'iuiw-elfeed-ai-item)) marks)
+                  (when-let* ((item (iuiw-elfeed-ai--line-item)))
+                    (list item))))
+         (backend (if pick (iuiw-elfeed-ai--read-backend) iuiw-elfeed-ai-backend)))
+    (unless items (user-error "先用 m 标记条目，或把光标放在有链接的行上"))
+    (mapc #'delete-overlay marks)
+    (iuiw-elfeed-ai--explain
+     backend
+     (mapcar (lambda (item) (cons (iuiw-elfeed-ai--item-entry item) (nth 2 item)))
+             (seq-uniq items (lambda (a b) (equal (car a) (car b))))))))
 
 (add-hook 'elfeed-show-update-hook #'iuiw-elfeed-ai-insert-summary)
 (setq elfeed-search-print-entry-function #'iuiw-elfeed-ai-print-entry)
