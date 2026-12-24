@@ -45,6 +45,9 @@
 
 (declare-function agent-shell--emit-event "agent-shell")
 (declare-function agent-shell--prompt-queue-process-next "agent-shell-prompt-queue")
+(declare-function agent-shell--send-permission-response "agent-shell")
+(declare-function agent-shell-elicitation--respond "agent-shell-elicitation")
+(declare-function agent-shell-elicitation--set-values "agent-shell-elicitation" (state id values))
 (declare-function overlook-agent--notify "overlook-agent-core" (buffer))
 (declare-function overlook-agent-load-saved "overlook-agent-session")
 (declare-function overlook-agent-resume "overlook-agent-session" (saved))
@@ -136,6 +139,35 @@
         (agent-shell--emit-event :event 'turn-complete
                                  :data (list (cons :usage (map-elt state :usage))))
         (agent-shell--prompt-queue-process-next)))))
+
+;;; Questions answered elsewhere
+
+(defun overlook-session-host--ask-settled (args)
+  "Take down the question the notification in ARGS says is answered elsewhere.
+Claim that notification, for `agent-shell-incoming-notification-functions'.
+Taking it down answers it once more, which the daemon ignores."
+  (when (equal (map-nested-elt args '(:acp-notification method)) "_overlook/ask_settled")
+    (let* ((state (map-elt args :state))
+           (id (map-nested-elt args '(:acp-notification params requestId)))
+           (result (map-nested-elt args '(:acp-notification params result)))
+           (call (seq-find (lambda (call) (equal (map-elt (cdr call) :permission-request-id) id))
+                           (map-elt state :tool-calls))))
+      (if call
+          (let ((option (map-nested-elt result '(outcome optionId))))
+            (agent-shell--send-permission-response
+             :client (map-elt state :client) :request-id id :state state :tool-call-id (car call)
+             :option-id option :cancelled (not option)))
+        (let ((action (map-elt result 'action)))
+          (when (equal action "accept")
+            (agent-shell-elicitation--set-values
+             state id (map-apply (lambda (key value)
+                                   (cons (format "%s" key)
+                                         (if (vectorp value) (append value nil) value)))
+                                 (map-elt result 'content))))
+          (agent-shell-elicitation--respond
+           :state state :id id
+           :action (pcase action ("accept" 'accept) ("decline" 'decline) (_ 'cancel))))))
+    t))
 
 ;;; Rejoining after a restart of Emacs
 
@@ -229,7 +261,9 @@ They are not shown, and one waiting for you notifies."
   (pcase-dolist (`(,function ,how ,advice) overlook-session-host--advice)
     (if overlook-session-host-mode
         (advice-add function how advice)
-      (advice-remove function advice))))
+      (advice-remove function advice)))
+  (funcall (if overlook-session-host-mode #'add-hook #'remove-hook)
+           'agent-shell-incoming-notification-functions #'overlook-session-host--ask-settled))
 
 (provide 'overlook-session-host)
 

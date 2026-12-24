@@ -332,6 +332,8 @@ QUEUE is a list of (:id ID :text TEXT), oldest first."
          (choices (overlook-remote-bridge-choices (overlook-agent-choices buffer)))
          (form (overlook-remote-bridge--form (overlook-agent-form buffer))))
     `(:id ,(overlook-data-agent-id buffer)
+      ;; Tells a daemon that runs the agent itself which one this is.
+      ,@(overlook-remote-bridge--put :session (overlook-agent-session buffer))
       :provider ,(let ((name (overlook-remote-bridge--text (overlook-agent-get buffer 'agent))))
                    (if (string-empty-p name) "agent" name))
       :title ,(overlook-remote-bridge--text (overlook-agent-title buffer))
