@@ -59,7 +59,7 @@
 (declare-function magit-status-setup-buffer "magit-status")
 (declare-function vc-diff-internal "vc")
 (declare-function vc-responsible-backend "vc")
-(defvar vc-allow-async-diff)
+(defvar vc-allow-async-diff)             ; Emacs 31
 (declare-function overlook-agent-get "overlook-agent-core")
 
 (defcustom overlook-repo-status-interval 180
@@ -335,7 +335,7 @@ PATHS are relative to `default-directory'.  `vc-version-diff' would
 ignore them for the current buffer's fileset."
   (require 'vc)
   (let ((files (mapcar #'expand-file-name paths)))
-    (vc-diff-internal vc-allow-async-diff
+    (vc-diff-internal (bound-and-true-p vc-allow-async-diff)
                       (list (vc-responsible-backend (car (last files))) files)
                       "HEAD" nil)))
 
