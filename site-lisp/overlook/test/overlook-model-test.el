@@ -10,12 +10,10 @@
            (form `(progn
                     (require 'cl-lib)
                     (require 'overlook-agent-core)
-                    (require 'overlook-remote-bridge-data)
+                    (require 'overlook-data)
                     (let* ((overlook-sections (list (lambda () (overlook-row :content "hello"))))
                            (first (overlook-model)))
                       (cl-assert (equal (overlook-row-text (car first)) "hello"))
-                      (cl-assert (equal (plist-get (overlook-remote-bridge--row-data (car first)) :title)
-                                        "hello"))
                       (cl-assert (eq first (overlook-latest-model)))
                       (overlook-refresh)
                       (cl-assert (not (overlook-model-fresh-p)))

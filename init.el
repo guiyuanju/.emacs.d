@@ -1702,21 +1702,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 排在恢复 tab 之后，agent 才能回到自己的项目。
   (add-hook 'elpaca-after-init-hook #'overlook-session-host-rejoin 90))
 
-;; 手机上看 agent、批准、发 prompt：页面由 launchd 托管的 overlook-sessiond 提供，Emacs 经 unix socket 把看板和
-;; 自己跑的 agent 推给它；M-x overlook-remote-bridge-url 复制带 token 的地址。安装和更新见 overlookd 仓库的 README。
-;; 让 Mac 保持唤醒由 daemon 负责（caffeinate），在菜单栏 Overlookd 里开关。
-(use-package overlook-remote-bridge
-  :ensure nil
-  :load-path "site-lisp/overlook"
-  :after overlook
-  :demand t
-  :commands (overlook-remote-bridge-url overlook-remote-bridge-new-token)
-  :custom
-  ;; 与 LaunchAgent 的 -token-file 是同一个文件。
-  (overlook-remote-bridge-token-file (expand-file-name "overlook-remote-token" iuiw-state-directory))
-  :config
-  (overlook-remote-bridge-mode 1))
-
 (use-package iuiw-sleep
   :ensure nil
   :demand t

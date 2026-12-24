@@ -961,10 +961,6 @@ by its folder's name and a main checkout by `overlook-repo--branch-title'."
                         (overlook-repo--label dir))
              :branch branch)))))
 
-(defun overlook-repo--row-data (row)
-  "Compatibility adapter for ROW's business data."
-  (overlook-repo-data (overlook-row-id row)))
-
 (add-hook 'overlook-data-functions #'overlook-repo-data)
 
 (provide 'overlook-repo)
