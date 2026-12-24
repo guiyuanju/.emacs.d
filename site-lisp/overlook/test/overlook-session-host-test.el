@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'agent-shell)
+(require 'overlook)
 (require 'overlook-session-host)
 
 (defmacro overlook-session-host-test--shell (serving &rest body)
@@ -62,5 +63,61 @@
          (lambda (&rest args) (push 'end log) (funcall (plist-get args :on-finished)))
          :state state :on-finished (lambda () (agent-shell--prompt-queue-process-next))))
       (should (equal (nreverse log) '((input-submitted . "hi") end (turn-complete) queue))))))
+
+(defmacro overlook-session-host-test--rejoin (saved sessions &rest body)
+  "Run BODY after rejoining SAVED agents given the daemon's SESSIONS.
+BODY sees the sessions `resumed' and projects `opened', latest first."
+  (declare (indent 2))
+  `(let ((overlook-agent-saved ,saved) (overlook-agent-mode t) resumed opened)
+     (cl-letf (((symbol-function 'overlook-agent-load-saved) #'ignore)
+               ((symbol-function 'overlook-ensure-project) (lambda (name) (push name opened)))
+               ((symbol-function 'overlook-agent-resume)
+                (lambda (saved)
+                  (when (equal (alist-get 'session saved) "bad") (user-error "Gone"))
+                  (push (alist-get 'session saved) resumed)
+                  (current-buffer))))
+       (overlook-session-host--resume-left ,sessions)
+       ,@body)))
+
+(ert-deftest overlook-session-host-rejoins-only-agents-left-alone ()
+  (overlook-session-host-test--rejoin
+      '(((session . "bad")) ((session . "mine") (project . "p")) ((session . "ended")) ((session . "other")))
+      '(((id . "bad") (clients . 0)) ((id . "mine") (clients . 0))
+        ((id . "other") (clients . 1)) ((id . "unknown") (clients . 0)))
+    (should (equal resumed '("mine")))
+    (should (equal opened '("p")))))
+
+(ert-deftest overlook-session-host-notifies-once-of-a-rejoined-agent-waiting ()
+  (with-temp-buffer
+    (setq-local overlook-agent-status 'waiting)
+    (let ((overlook-agent-notify 'unfocused) (overlook-agent--focused-function #'always) (sent 0))
+      (overlook-session-host-test--rejoin
+          '(((session . "a"))) '(((id . "a") (status . "waiting") (clients . 0)))
+        (cl-letf (((symbol-function 'run-at-time) (lambda (_time _repeat fn &rest args) (apply fn args)))
+                  ((symbol-function 'overlook-agent--notify)
+                   (lambda (_) (should (eq overlook-agent-notify t)) (setq sent (1+ sent)))))
+          (run-hooks 'overlook-agent-attention-hook)
+          (run-hooks 'overlook-agent-attention-hook)
+          (should (= sent 1)))))))
+
+(ert-deftest overlook-session-host-lists-sessions ()
+  (let* ((dir (make-temp-file "/tmp/osh" t))
+         (overlook-session-host-socket (expand-file-name "s" dir))
+         (got 'none)
+         (server (make-network-process
+                  :name "osh" :server t :family 'local :service overlook-session-host-socket
+                  :coding 'utf-8 :noquery t
+                  :filter (lambda (client request)
+                            (should (equal request "{\"op\":\"list\"}\n"))
+                            (process-send-string client "{\"sessions\":[{\"id\":\"a\",\"title\":\"标题\"}]}\n")
+                            (delete-process client)))))
+    (unwind-protect
+        (progn
+          (overlook-session-host--list (lambda (sessions) (setq got sessions)))
+          (with-timeout (5) (while (eq got 'none) (accept-process-output nil 0.05)))
+          (should (equal got '(((id . "a") (title . "标题")))))
+          (should-not (get-buffer " *overlook-session-host*")))
+      (delete-process server)
+      (delete-directory dir t))))
 
 ;;; overlook-session-host-test.el ends here
