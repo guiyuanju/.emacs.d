@@ -123,19 +123,13 @@ telling whether it can take a prompt now; `reply' a function returning
 its last reply, or nil; `transcript' a function returning the file
 recording its session, or nil; `choices' a function returning the answers it
 offers you now, each (KEY LABEL FUNCTION) with FUNCTION giving that answer
-in its buffer, or nil; `form' a function returning the question it waits
-on as a plist of :id, :message, :answerable and :fields, or nil; `answer' a
-function of that form's ID, an ACTION, \"accept\" or \"decline\", and the
-VALUES of its fields as an alist; `forked-from' a function returning the
+in its buffer, or nil; `forked-from' a function returning the
 session id its session was forked from, or nil; `environment' the entries of
 `overlook-agent-make-environment' its process started with, or nil;
 `persona' the name of the persona it runs without an agent program, or nil;
-`remote-controls' a function returning a plist of :slash, a list of
-\(:name N :description D), :steer, non-nil when it can be steered, and
-:actions, a list of names; `remote-action' a function of ACTION and TEXT
-returning the resulting agent buffer;
-`attach' a function of a file NAME and its bytes DATA, saving them where
-the agent reads them and returning the text naming that file in a prompt.")
+`remote-controls' a function returning a plist of :actions, the names of
+what a remote client can have its frontend do; `remote-action' a function of
+such an ACTION and a TEXT returning the resulting agent buffer.")
 
 (defvar-local overlook-agent-status 'idle
   "One of `working', `waiting', `failed', `done' or `idle'.
@@ -601,22 +595,6 @@ Looked up afresh, so an answer given elsewhere meanwhile is not given twice."
                  (not (overlook-agent-choices buffer)))
         (overlook-agent--set-status 'working)))
     (overlook-agent-changed)))
-
-(defun overlook-agent-form (buffer)
-  "The question form agent BUFFER waits on, as its frontend says, or nil."
-  (ignore-errors (overlook-agent-call buffer 'form)))
-
-(defun overlook-agent-answer (buffer id action values)
-  "Answer agent BUFFER's question form ID with ACTION and field VALUES."
-  (unless (overlook-agent-get buffer 'answer)
-    (user-error "%s cannot be answered from here" (buffer-name buffer)))
-  (overlook-agent-call buffer 'answer id action values)
-  (with-current-buffer buffer
-    (when (and (eq overlook-agent-status 'waiting)
-               (not (overlook-agent-form buffer))
-               (not (overlook-agent-choices buffer)))
-      (overlook-agent--set-status 'working)))
-  (overlook-agent-changed))
 
 (defun overlook-agent-turn-label (buffer)
   "How long agent BUFFER's latest turn has run, or ran, once past a minute; or nil."

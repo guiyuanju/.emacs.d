@@ -231,17 +231,10 @@ An \"Other\" field the bridge did not mark, keyed after its select with
                                 (nth index others)))))
               fields)))
 
-(defun overlook-agent-shell--pending-question ()
-  "The oldest pending elicitation as (ID . ELICITATION), or nil."
-  (when-let* ((id (caar overlook-agent-shell--questions))
-              (elicitation (agent-shell-elicitation--get agent-shell--state id))
-              ((eq (map-elt elicitation :status) 'pending)))
-    (cons id elicitation)))
-
 (defun overlook-agent-shell--question-choices (id)
   "Answers to the elicitation ID, as `choices' entries.
 Only a form asking one question picking one option is answered with a
-key; any other form is answered through `form' or in the shell."
+key; any other form is answered in the shell."
   (let* ((state agent-shell--state)
          (elicitation (agent-shell-elicitation--get state id))
          (questions (overlook-agent-shell--questions-in (map-elt elicitation :fields)))
@@ -267,85 +260,6 @@ key; any other form is answered through `form' or in the shell."
          (overlook-agent-shell--permission-choices (caar overlook-agent-shell--asking)))
         (overlook-agent-shell--questions
          (overlook-agent-shell--question-choices (caar overlook-agent-shell--questions)))))
-
-(defconst overlook-agent-shell--form-types
-  '((single-select . "single") (multi-select . "multi") (string . "text")
-    (boolean . "boolean") (number . "number") (integer . "integer"))
-  "Wire name of each elicitation field type a form can answer.")
-
-(defun overlook-agent-shell--form ()
-  "The oldest pending question form, for the `form' identity, or nil.
-A plist of :id, :message, :answerable, and :fields, each a plist of :key,
-:type, :title, :description, :required, :options and :other."
-  (when-let* ((pending (overlook-agent-shell--pending-question)))
-    (let* ((elicitation (cdr pending))
-           (questions (overlook-agent-shell--questions-in (map-elt elicitation :fields))))
-      (list :id (format "%s" (car pending))
-            :message (or (cdar overlook-agent-shell--questions) "")
-            :answerable (if (seq-every-p
-                             (lambda (question)
-                               (assq (map-elt (car question) :type) overlook-agent-shell--form-types))
-                             questions)
-                            t :false)
-            :fields
-            (mapcar
-             (pcase-lambda (`(,field . ,other))
-               `(:key ,(map-elt field :key)
-                 :type ,(or (alist-get (map-elt field :type) overlook-agent-shell--form-types)
-                            "unsupported")
-                 :title ,(format "%s" (or (map-elt field :title) (map-elt field :key)))
-                 :description ,(format "%s" (or (map-elt field :description) ""))
-                 :required ,(if (map-elt field :required) t :false)
-                 :options ,(mapcar (lambda (option)
-                                     (list :value (format "%s" (map-elt option :value))
-                                           :title (format "%s" (or (map-elt option :title)
-                                                                   (map-elt option :value)))
-                                           :description (format "%s" (or (map-elt option :description) ""))))
-                                   (map-elt field :options))
-                 :other ,(or other :null)))
-             questions)))))
-
-(defun overlook-agent-shell--form-value (field value)
-  "VALUE given on the wire for FIELD, as the elicitation stores it, or nil."
-  (let ((option (lambda (text)
-                  (map-elt (or (seq-find (lambda (option)
-                                           (equal (format "%s" (map-elt option :value)) text))
-                                         (map-elt field :options))
-                               (user-error "No option %s for %s" text (map-elt field :key)))
-                           :value))))
-    (pcase (map-elt field :type)
-      ('single-select (when (and (stringp value) (not (string-empty-p value)))
-                        (funcall option value)))
-      ('multi-select (mapcar option (append value nil)))
-      ('boolean (eq value t))
-      ((or 'number 'integer) (and (numberp value) value))
-      (_ (and (stringp value) (not (string-empty-p (string-trim value))) value)))))
-
-(defun overlook-agent-shell--answer (id action values)
-  "Answer the question form ID with ACTION, \"accept\" or \"decline\".
-VALUES maps field keys, symbols or strings, to their wire values; fields
-it leaves out are cleared, so the answer is exactly what VALUES says."
-  (let* ((pending (overlook-agent-shell--pending-question))
-         (state agent-shell--state))
-    (unless (and pending (equal (format "%s" (car pending)) id))
-      (user-error "%s no longer asks that" (buffer-name)))
-    (pcase action
-      ("decline" (agent-shell-elicitation--respond :state state :id (car pending) :action 'decline))
-      ("accept"
-       (let ((value (lambda (key)
-                      (cdr (or (assoc key values) (assq (intern key) values))))))
-         (agent-shell-elicitation--set-values
-          state (car pending)
-          (mapcan (pcase-lambda (`(,field . ,other))
-                    (cons (cons (map-elt field :key)
-                                (overlook-agent-shell--form-value
-                                 field (funcall value (map-elt field :key))))
-                          (when other
-                            (list (cons other (overlook-agent-shell--form-value
-                                               '((:type . string)) (funcall value other)))))))
-                  (overlook-agent-shell--questions-in (map-elt (cdr pending) :fields)))))
-       (agent-shell-elicitation--submit :state state :id (car pending)))
-      (_ (user-error "Unknown answer: %s" action)))))
 
 (defun overlook-agent-shell--update-plan (entries)
   "Remember the plan entry in progress among ENTRIES."
@@ -409,60 +323,11 @@ than being sent in its place."
             (agent-shell-prompt-queue draft)
           (overlook-agent-shell--insert draft))))))
 
-(defconst overlook-agent-shell--settings
-  '(("model" "Model" "model") ("effort" "Effort" "thought_level"))
-  "Remote settings: the action naming each, its label and its ACP category.")
-
-(defun overlook-agent-shell--option (category)
-  "This shell's select config option of id or CATEGORY, or nil."
-  (when-let* (((ignore-errors (agent-shell-initialized-p)))
-              (option (or (agent-shell-config-option :id category)
-                          ;; Several options sharing CATEGORY signal an error.
-                          (ignore-errors (agent-shell-config-option :category category))))
-              ((equal (map-elt option :type) "select")))
-    option))
-
-(defun overlook-agent-shell--settings ()
-  "Settings this shell's agent offers a remote client, as plists."
-  (seq-keep
-   (pcase-lambda (`(,action ,label ,category))
-     (when-let* ((option (overlook-agent-shell--option category)))
-       (list :id action :label label
-             :value (or (map-elt option :current-value) "")
-             :choices (mapcar (lambda (choice)
-                                (list :value (map-elt choice :value)
-                                      :name (or (map-elt choice :name) (map-elt choice :value))))
-                              (map-elt option :options)))))
-   overlook-agent-shell--settings))
-
-(defun overlook-agent-shell--set (action value)
-  "Set this shell's setting ACTION to VALUE; views refresh once the agent agrees."
-  (let ((option (overlook-agent-shell--option
-                 (nth 2 (assoc action overlook-agent-shell--settings))))
-        (buffer (current-buffer)))
-    (unless (seq-find (lambda (choice) (equal (map-elt choice :value) value))
-                      (map-elt option :options))
-      (user-error "Unknown %s: %s" action value))
-    (agent-shell-set-config-option-value
-     :id (map-elt option :id) :value value
-     :on-success (lambda (_) (when (buffer-live-p buffer) (overlook-agent-changed)))
-     :on-failure (lambda (result)
-                   (message "Could not set %s: %s" action
-                            (or (map-nested-elt result '(:acp-error message)) "agent refused"))))))
-
 (defun overlook-agent-shell--controls ()
-  "Controls available for this shell's remote client."
-  (let ((settings (overlook-agent-shell--settings)))
-    (list :settings settings
-          :slash (mapcar (lambda (command)
-                           (list :name (map-elt command 'name)
-                                 :description (or (map-elt command 'description) "")))
-                         (map-elt agent-shell--state :available-commands))
-          :steer (agent-shell-steering-supported-p)
-          :actions (append (mapcar (lambda (setting) (plist-get setting :id)) settings)
-                           '("stop" "reload" "restart")
-                           (when (map-elt agent-shell--state :supports-session-fork)
-                             '("fork"))))))
+  "What only this shell can do for a remote client."
+  (list :actions (append '("reload" "restart")
+                         (when (map-elt agent-shell--state :supports-session-fork)
+                           '("fork")))))
 
 (defun overlook-agent-shell--start-session (command &optional forked)
   "Run COMMAND, which starts a session, returning that session's shell.
@@ -481,16 +346,12 @@ buffer keeps its directory cleanup when COMMAND stops halfway."
         (seq-find (lambda (buffer) (not (memq buffer before))) (agent-shell-buffers))
         (user-error "No resulting agent shell"))))
 
-(defun overlook-agent-shell--remote-action (action text)
-  "Run remote ACTION with TEXT, returning the resulting shell buffer."
+(defun overlook-agent-shell--remote-action (action _text)
+  "Run remote ACTION, returning the resulting shell buffer."
   (pcase action
-    ("stop" (agent-shell-interrupt t) (current-buffer))
-    ("steer" (agent-shell-prompt-steer text) (current-buffer))
     ("reload" (overlook-agent-shell--start-session #'agent-shell-reload))
     ("restart" (overlook-agent-shell--start-session #'agent-shell-restart))
     ("fork" (overlook-agent-shell--start-session #'agent-shell-fork t))
-    ((guard (assoc action overlook-agent-shell--settings))
-     (overlook-agent-shell--set action text) (current-buffer))
     (_ (user-error "Unknown session action: %s" action))))
 
 (defun overlook-agent-shell--tool-title (data)
@@ -590,13 +451,6 @@ Each image is as `overlook-agent-shell--image' gives it."
                      (push image images))))))
     (cons (string-join (seq-filter #'stringp (nreverse texts)) "\n")
           (nreverse images))))
-
-(defun overlook-agent-shell--attach (name data)
-  "Save DATA as NAME among this shell's screenshots; return its @ mention."
-  (let ((file (expand-file-name name (agent-shell--dot-subdir "screenshots")))
-        (coding-system-for-write 'no-conversion))
-    (write-region data nil file nil 'silent)
-    (agent-shell--file-mention file)))
 
 (defun overlook-agent-shell--forward (event)
   "Send `agent-shell' EVENT on to `overlook-agent-event', in its terms."
@@ -822,8 +676,6 @@ leave it."
               (title . agent-shell-session-title)
               (rename . overlook-agent-shell--rename)
               (choices . overlook-agent-shell--choices)
-              (form . overlook-agent-shell--form)
-              (answer . overlook-agent-shell--answer)
               (session . agent-shell-session-id)
               (forked-from . overlook-agent-shell--forked-from)
               (usage-row . overlook-agent-shell--usage-row)
@@ -834,8 +686,7 @@ leave it."
               (remote-action . overlook-agent-shell--remote-action)
               (ready . overlook-agent-shell--ready)
               (reply . overlook-agent-shell--last-reply)
-              (transcript . overlook-agent-shell--transcript)
-              (attach . overlook-agent-shell--attach)))
+              (transcript . overlook-agent-shell--transcript)))
       (agent-shell-subscribe-to :shell-buffer buffer :on-event #'overlook-agent-shell--on-event)
       (overlook-agent-register buffer (car origin)))))
 

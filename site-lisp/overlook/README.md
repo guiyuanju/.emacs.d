@@ -381,35 +381,21 @@ and **Usage**. It follows the system's light / dark mode, and its scripts and
 styles are served locally, with no framework, CDN or build step. It shows:
 
 - **The dashboard**, populated by the same modules as in Emacs and streamed as
-  it changes, sending only what changed.  Buttons answer what an agent
-  waits for, such as a permission request.  Touch and hold a row (or
+  it changes, sending only what changed.  Touch and hold a row (or
   right-click, or Shift+F10) for its actions: kill an agent, resume or forget
   a saved one, start a persona, start an agent in a project, delete a
   worktree; a project's or persona's own page has them under `⋯`.  Those that
   lose something ask first.  `+` starts an agent: pick the engine, tap the
   project.  Forms keep unfinished input until a successful submission or the
   page is reloaded.
-- **An agent's page**, following its prompts, replies and tool calls as
-  they come, with the diff of each edit and the images it shows, from when
-  the mode started; before that, its last reply.  You prompt it from
-  there, with photos attached.  Prompts sent while it is busy wait in a
-  queue. You can remove queued messages or move them back to the draft until
-  they are sent. Sending errors stay beside the composer with a retry action;
-  failed image uploads keep their preview for retry or removal. While the
-  agent works, the send button stops it when the box is empty and queues when
-  not, with Adjust now, when supported, to send into the running turn. Tap the
-  title to switch to another agent, `⋯` for settings, actions and details.
-  Completed tool runs collapse together, and code blocks and whole replies
-  have a copy action.
-  With agent-shell, typing `/` lists the commands advertised by the agent.
-  **Adjust with current draft** in the session menu, when supported, sends
-  the prompt into the running turn instead of the queue, or starts a new
-  turn when idle. Steering remains available when the running turn ends.  Steering while the agent awaits user action asks first.
-  The session menu offers reload, a fresh conversation and, when supported,
-  fork; reload and restart ask for confirmation. Close Agent ends the live
-  session after confirmation and keeps a resumable entry when supported.
-  Long prompts and code have expandable previews. Message times, unread counts and
-  paged earlier activity come from the backend.
+- **An agent's page**, for the agents the daemon runs (see
+  `overlook-service` above): prompts, replies and tool calls as they come,
+  answers, attachments, a queue and settings, whether Emacs runs or not.
+  Emacs adds what only it knows, such as the project, and the actions only it
+  can do: reload, a fresh conversation and, when supported, fork.
+
+An agent Emacs runs itself, such as one over TRAMP, is a row with its state
+and commands, but cannot be talked to from the phone.
 
 While the mode is on, the dashboard's mode line shows whether Emacs is
 connected to the daemon.  The daemon keeps serving the page while Emacs
@@ -674,8 +660,7 @@ buffers in `overlook-agent-identity`, hands it to
 `overlook-agent-register`, and sets `overlook-agent-start-function` for
 the agents overlook starts, as overlook-agent-shell.el does.  Sending its
 prompts, replies and tool calls through `overlook-agent-event` lets views
-such as overlook-remote follow them live; see
-`overlook-agent-event-functions`.
+follow them live; see `overlook-agent-event-functions`.
 
 Agent consumers use `overlook-agent-ready-p` and `overlook-agent-submit`
 for prompt delivery.  `overlook-agent-call` invokes an optional identity
@@ -684,12 +669,6 @@ errors propagate.  A frontend whose buffer cannot simply be renamed
 supplies a `rename` capability, used to name a persona's
 buffer.  `overlook-agent-title`, `overlook-agent-brief`,
 `overlook-agent-reply` and `overlook-agent-choices` provide display values.
-`overlook-agent-form` exposes a pending structured question;
-`overlook-agent-answer` submits or declines it by form ID with field values.
-Remote exposes this through `POST /api/answer` with `id`, `form`, `action`
-(`accept` or `decline`) and a `values` object keyed by field name.
-Readiness and submission are shared; the remote prompt queue retains its
-own delivery and retry policy.
 
 ## Caveats
 
@@ -717,8 +696,8 @@ The public entry points remain `overlook`, `overlook-agent` and
 | `overlook-usage-subscription` | asynchronous subscription queries, credential reads and backoff | usage |
 | `overlook-agent-resume` | session-bound continuation on quota recovery | agent, usage |
 | `overlook-data` | shared business queries and resource identities | agent core |
-| `overlook-remote-bridge-data` | protocol payloads from rows, agents and events | data, row |
-| `overlook-remote-bridge` | daemon connection, publishing, commands and the prompt queue | bridge data, agent session |
+| `overlook-remote-bridge-data` | protocol payloads from rows and agents | data, row |
+| `overlook-remote-bridge` | daemon connection, publishing and commands | bridge data, agent session |
 | `overlook-worktree` | Git checkout operations | none |
 
 Dashboard JSON contains business data, not Emacs faces or layout segments.
