@@ -125,4 +125,65 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
         (should (equal shown (list buffer)))
         (should-error (overlook-service-ask "sage" " ") :type 'user-error)))))
 
+;;; What the service asks of Emacs
+
+(defmacro overlook-service-test--called (&rest body)
+  "Run BODY with `written', what went to the service, and `shown'."
+  `(let (written shown (overlook-service--opening t) (overlook-service--to-show nil))
+     (cl-letf (((symbol-function 'overlook-service--write) (lambda (_ object) (push object written)))
+               ((symbol-function 'select-frame-set-input-focus) #'ignore)
+               ((symbol-function 'overlook-agent-visit) (lambda (buffer) (push buffer shown)))
+               ((symbol-function 'overlook-agent-resume-visit) (lambda (saved) (push saved shown))))
+       ,@body)))
+
+(ert-deftest overlook-service-shows-the-agent-of-a-session ()
+  (overlook-service-test--agent '((id . "a"))
+    (overlook-service-test--called
+     (let ((overlook-agent-saved '(((session . "saved")))))
+       (overlook-service--called nil '((id . 1) (method . "show") (session . "s")))
+       (overlook-service--called nil '((id . 2) (method . "show") (session . "saved")))
+       (should (equal shown (list '((session . "saved")) buffer)))
+       (overlook-service--called nil '((id . 3) (method . "show") (session . "other")))
+       (should (equal (mapcar (lambda (object) (alist-get 'error object)) written)
+                      '("Emacs does not know that agent" "" "")))
+       (should (equal (alist-get 'answer (car written)) 3))))))
+
+(ert-deftest overlook-service-shows-an-agent-once-emacs-has-started ()
+  (overlook-service-test--agent '((id . "a"))
+    (overlook-service-test--called
+     (let ((view overlook-service--view) (overlook-service--view nil) (overlook-service--opening nil)
+           (overlook-agent-saved nil))
+       (cl-letf (((symbol-function 'overlook-agent-session) (lambda (_) nil)))
+         (overlook-service--called nil '((id . 1) (method . "show") (session . "s"))))
+       (should-not (or written shown))
+       (overlook-service--show-pending)
+       (should-not shown)
+       (setq overlook-service--opening t overlook-service--view view)
+       (overlook-service--show-pending)
+       (should (equal shown (list buffer)))
+       (should (equal written '(((answer . 1) (error . "")))))
+       (overlook-service--show-pending)
+       (should-not (cdr shown))))))
+
+(ert-deftest overlook-service-saves-and-quits-on-request ()
+  (overlook-service-test--called
+   (let (calls)
+     (cl-letf (((symbol-function 'save-some-buffers) (lambda (&rest args) (push (cons 'save args) calls)))
+               ((symbol-function 'kill-emacs) (lambda (&rest _) (push 'kill calls))))
+       (overlook-service--called nil '((id . 1) (method . "quit")))
+       (should (equal written '(((answer . 1) (error . "")))))
+       (should-not calls)
+       (sleep-for 0.3)
+       (should (equal calls '(kill (save t))))))))
+
+(ert-deftest overlook-service-takes-every-call-and-the-last-view ()
+  (let (called (overlook-service--view nil))
+    (cl-letf (((symbol-function 'overlook-service--called) (lambda (_ call) (push (alist-get 'id call) called)))
+              ((symbol-function 'overlook-service--sync) #'ignore)
+              ((symbol-function 'run-at-time) (lambda (_ _ function &rest args) (apply function args))))
+      (overlook-service--read-lines
+       nil '("{\"value\":{\"n\":1}}" "{\"call\":{\"id\":1}}" "{\"value\":{\"n\":2}}" "{\"call\":{\"id\":2}}"))
+      (should (equal called '(2 1)))
+      (should (equal overlook-service--view '((n . 2)))))))
+
 ;;; overlook-service-test.el ends here

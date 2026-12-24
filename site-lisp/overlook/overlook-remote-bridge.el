@@ -686,23 +686,6 @@ Return RUN's outcome, or a confirm outcome with the first such question."
              ,@(and (overlook-agent-p agent) (list :conversation (overlook-data-agent-id agent)))
              ,@(and (stringp draft) (list :draft (overlook-remote-bridge--text draft))))))))))
 
-(defun overlook-remote-bridge--show (params)
-  "Bring up Emacs with the agent of PARAMS' session, resuming a saved one."
-  (let* ((session (overlook-remote-bridge--string (alist-get 'session params)))
-         (buffer (seq-find (lambda (buffer) (equal (overlook-agent-session buffer) session))
-                           (overlook-agent-buffers)))
-         (saved (unless buffer
-                  (seq-find (lambda (saved) (equal (alist-get 'session saved) session))
-                            overlook-agent-saved))))
-    (unless (or buffer saved)
-      (overlook-remote-bridge--fail 404 "conversation_missing" "Emacs does not know that agent"))
-    ;; After the answer, as resuming takes a while.
-    (run-at-time 0 nil (lambda ()
-                         (select-frame-set-input-focus (selected-frame))
-                         (if buffer (overlook-agent-visit buffer)
-                           (overlook-agent-resume-visit saved))))
-    nil))
-
 (defun overlook-remote-bridge--diff (params)
   "Unified diff of PARAMS' row, cut to `overlook-remote-bridge-diff-size'."
   (let* ((row (overlook-remote-bridge--row params))
@@ -713,22 +696,9 @@ Return RUN's outcome, or a confirm outcome with the first such question."
                     (concat (substring text 0 overlook-remote-bridge-diff-size) "\n…")
                   text))))
 
-(defun overlook-remote-bridge--restart (_params)
-  "Save file buffers and quit right after answering.
-The daemon starts Emacs again once this process is gone."
-  (run-at-time 0.2 nil #'overlook-remote-bridge--quit-for-restart)
-  nil)
-
-(defun overlook-remote-bridge--quit-for-restart ()
-  "Save every file buffer without asking, then quit."
-  (message "overlook-remote-bridge: restarting Emacs at the daemon's request")
-  (save-some-buffers t)
-  (kill-emacs))
-
 (defun overlook-remote-bridge--bye ()
   "Tell the daemon the coming disconnect is intentional.
-The daemon takes an Emacs that disappears without saying so for
-crashed and starts it again.  What is still in the outbox goes first,
+What is still in the outbox goes first,
 so bye is never written into the middle of a line."
   (when-let* ((process overlook-remote-bridge--process)
               ((process-live-p process)))
@@ -747,8 +717,6 @@ so bye is never written into the middle of a line."
   '(("conversation.action" . overlook-remote-bridge--action)
     ("node.command" . overlook-remote-bridge--command)
     ("node.diff" . overlook-remote-bridge--diff)
-    ("session.show" . overlook-remote-bridge--show)
-    ("emacs.restart" . overlook-remote-bridge--restart)
     ("ping" . ignore))
   "Requests the daemon may send, each (METHOD . FUNCTION of the params).")
 
