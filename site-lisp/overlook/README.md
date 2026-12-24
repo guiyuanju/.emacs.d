@@ -66,7 +66,7 @@ besides Elisp that overlook needs:
 ```elisp
 (use-package overlook
   :ensure (:host github :repo "guiyuanju/overlook"
-           :files (:defaults "bin" "skills" "remote"))
+           :files (:defaults "bin" "skills"))
   :bind ("C-c o" . overlook))
 ```
 
@@ -217,7 +217,7 @@ turn on.
 | `overlook-markers` | folders of several repos as one project |
 | `overlook-usage` (+ `-deepseek`) | plan usage and balances |
 | `overlook-agent-courier` | agents messaging, spawning and watching each other; personas |
-| `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by `overlook-remoted` |
+| `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by a separate daemon, `overlook-sessiond` |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
 | `overlook-process` (+ `-ghostel`) | the compilations and [ghostel](https://github.com/dakra/ghostel) terminals running in each project |
 
@@ -373,10 +373,9 @@ see [courier](docs/courier.md).  On the dashboard:
 
 ### From your phone: overlook-remote
 
-A small Go daemon, `overlook-remoted`, serves the page; Emacs connects to
-it over a unix socket and publishes the dashboard and the agents.  Build
-and install the daemon as a LaunchAgent (see
-[remote/README.md](remote/README.md)), then:
+A daemon, `overlook-sessiond`, serves the page; it is a program of its own
+and not part of this package.  Emacs connects to it over a unix socket and
+publishes the dashboard and the agents.  With the daemon running:
 
 ```elisp
 (require 'overlook-remote-bridge)
@@ -421,11 +420,6 @@ styles are served locally, with no framework, CDN or build step. It shows:
   the persona default.
   Long prompts and code have expandable previews. Message times, unread counts and
   paged earlier activity come from the backend.
-
-See [the page](remote/docs/page.md) for navigation, draft and attachment
-behavior and the limits of browser-only state, and
-[remote/README.md](remote/README.md) for flags, TLS and updating the
-daemon, the page and the bridge while using them.
 
 While the mode is on, the dashboard's mode line shows whether Emacs is
 connected to the daemon.  The daemon keeps serving the page while Emacs
@@ -753,10 +747,7 @@ rows. Dashboard composition and allowlisted commands still use the shared row
 model; business fields never parse built-in display segments. The browser owns
 fonts, colors, progress bars, task controls and navigation.
 
-The daemon, its wire contracts and the page live in `remote/`: the
-browser API in [remote/api/openapi.yaml](remote/api/openapi.yaml), the
-Emacs side in [remote/docs/bridge-protocol.md](remote/docs/bridge-protocol.md),
-and the design in [remote/docs/architecture.md](remote/docs/architecture.md).
+The daemon, its wire contracts and the page are not in this repository.
 
 Rows, model collection and agent state load without Magit or a dashboard
 buffer.  Interactive visit operations delegate to the Emacs view when
@@ -770,12 +761,6 @@ OVERLOOK_INSTALL_DEPS=1 make test lint
 This installs the dependencies into `.elpa/` and runs the tests,
 package-lint and checkdoc.  Without `OVERLOOK_INSTALL_DEPS`, list the
 directories of installed dependencies in `OVERLOOK_LOAD_PATH`.
-
-`make test` also runs the daemon's Go tests and the page's unit,
-browser and end-to-end tests when `go` and `node` are available; the
-browser tests skip themselves without Playwright (`NODE_PATH` or
-`OVERLOOK_PLAYWRIGHT`).  Keyboard and Home Screen behavior still need
-testing on an actual iPhone.
 
 ## License
 

@@ -1,5 +1,0 @@
-Browser libraries for the remote page, unmodified but for dropped source map lines.
-
-- marked.js: marked 18.1.1, lib/marked.umd.js (MIT, marked-LICENSE)
-- purify.js: DOMPurify 3.4.17, dist/purify.min.js (Apache-2.0 or MPL-2.0, purify-LICENSE)
-- lobe-icons-LICENSE: for the OpenAI mark in js/ui.js.

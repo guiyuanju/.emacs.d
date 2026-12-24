@@ -1,4 +1,4 @@
-;;; overlook-remote-bridge.el --- Publish overlook to the overlook-remoted daemon -*- lexical-binding: t; -*-
+;;; overlook-remote-bridge.el --- Publish overlook to the overlook-sessiond daemon -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 guiyuanju
 
@@ -23,11 +23,14 @@
 
 ;;; Commentary:
 
-;; Connects Emacs to overlook-remoted, the daemon serving the dashboard
+;; Connects Emacs to overlook-sessiond, the daemon serving the dashboard
 ;; and agents to a phone, over a unix socket (NDJSON JSON-RPC 2.0, see
-;; remote/docs/bridge-protocol.md).  Emacs publishes the dashboard tree,
-;; each conversation's state and raw agent events, and runs the commands
-;; the daemon forwards.  Turn it on with `overlook-remote-bridge-mode'.
+;; docs/bridge-protocol.md of the daemon).  Emacs publishes the dashboard
+;; tree, each conversation's state and raw agent events, and runs the
+;; commands the daemon forwards.  The daemon handles the agents it runs
+;; itself; prompts, the queue, answers and attachments come here only for
+;; those Emacs runs, such as gptel personas.  Turn it on with
+;; `overlook-remote-bridge-mode'.
 
 ;;; Code:
 
@@ -37,7 +40,7 @@
 (defcustom overlook-remote-bridge-socket
   (expand-file-name "overlook-remote/bridge.sock"
                     (or (getenv "XDG_RUNTIME_DIR") "~/.local/state"))
-  "Unix socket overlook-remoted listens on for Emacs."
+  "Unix socket overlook-sessiond listens on for Emacs."
   :type 'file
   :group 'overlook)
 
@@ -214,11 +217,11 @@ several turns of the event loop.")
   "The bridge's state, for `overlook-mode-line-functions'."
   (pcase overlook-remote-bridge--state
     ('live (propertize (overlook-mode-line-icon "nf-cod-remote" "remote")
-                       'help-echo "Remote: connected to overlook-remoted"))
+                       'help-echo "Remote: connected to overlook-sessiond"))
     ('refused (propertize (overlook-mode-line-icon "nf-cod-remote" "remote!" 'error)
-                          'help-echo "Remote: overlook-remoted speaks another protocol"))
+                          'help-echo "Remote: overlook-sessiond speaks another protocol"))
     (_ (propertize (overlook-mode-line-icon "nf-cod-remote" "remote" 'shadow)
-                   'help-echo "Remote: overlook-remoted is offline"))))
+                   'help-echo "Remote: overlook-sessiond is offline"))))
 
 (defun overlook-remote-bridge--set-state (state)
   "Make STATE the connection's and show it."
@@ -361,7 +364,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
   "Give up on handshake ID if the daemon has not answered it yet."
   (setq overlook-remote-bridge--hello-timer nil)
   (when (equal id (car overlook-remote-bridge--hello))
-    (message "overlook-remote-bridge: overlook-remoted did not answer; trying again")
+    (message "overlook-remote-bridge: overlook-sessiond did not answer; trying again")
     (overlook-remote-bridge--drop)))
 
 (defun overlook-remote-bridge--send-hello ()
@@ -400,7 +403,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
         (overlook-remote-bridge--set-state 'refused)
         (overlook-remote-bridge--disconnected)
         (when process (delete-process process))
-        (message "overlook-remote-bridge: %s; update overlook or overlook-remoted"
+        (message "overlook-remote-bridge: %s; update overlook or overlook-sessiond"
                  (or (alist-get 'message error) "protocol mismatch")))
     (message "overlook-remote-bridge: handshake failed: %s" (alist-get 'message error))
     (overlook-remote-bridge--drop)))
@@ -1037,12 +1040,12 @@ so bye is never written into the middle of a line."
 ;;; Address and token
 
 (defcustom overlook-remote-bridge-token-file (locate-user-emacs-file "overlook-remote-token")
-  "File holding the token the page must carry; overlook-remoted's -token-file."
+  "File holding the token the page must carry; overlook-sessiond's -token-file."
   :type 'file
   :group 'overlook)
 
 (defcustom overlook-remote-bridge-port 8766
-  "Port overlook-remoted serves the page on, for `overlook-remote-bridge-url'."
+  "Port overlook-sessiond serves the page on, for `overlook-remote-bridge-url'."
   :type 'natnum
   :group 'overlook)
 
@@ -1076,7 +1079,7 @@ so bye is never written into the middle of a line."
 
 (defun overlook-remote-bridge-new-token ()
   "Replace the token, so pages holding the old one stop working; return it.
-overlook-remoted rereads the file by itself."
+overlook-sessiond rereads the file by itself."
   (interactive)
   (random t)
   (let ((token (or (overlook-remote-bridge--random-hex)
@@ -1110,7 +1113,7 @@ overlook-remoted rereads the file by itself."
 
 ;;;###autoload
 (define-minor-mode overlook-remote-bridge-mode
-  "Publish the dashboard and agents to overlook-remoted, and take its commands.
+  "Publish the dashboard and agents to overlook-sessiond, and take its commands.
 The daemon serves them to a phone; Emacs connects to its socket,
 `overlook-remote-bridge-socket', and reconnects whenever the daemon
 restarts.  The dashboard's mode line shows whether it is connected."
