@@ -44,11 +44,6 @@
 
 ;;; Rows
 
-(defvar overlook-row-data-functions nil
-  "Compatibility providers of semantic data for legacy extension rows.
-Each function takes a row and returns a semantic plist, or nil.
-New providers use `overlook-data-functions' and business keys instead.")
-
 (cl-defstruct (overlook-row (:constructor overlook-row) (:copier nil))
   "A row of the dashboard, as data.
 Make one with `overlook-row', giving each slot as a keyword argument.
@@ -87,8 +82,7 @@ continuation lines after its indent, KEYMAP its keys.  CHOICES, a list
 of (KEY LABEL . _), are the answers it offers, on a line under the row, and CHOOSE a function of a
 KEY giving that answer.
 
-COMMANDS are what views without the dashboard's keys, such as
-overlook-remote's page, offer on the row.  Each is a plist:
+COMMANDS are what views without the dashboard's keys offer on the row.  Each is a plist:
   :name     its name, one of the row's;
   :label    what its button says;
   :input    when non-nil, what to ask for as text;

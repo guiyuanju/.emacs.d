@@ -33,6 +33,8 @@
 ;; - Killing an agent's buffer only leaves it: it goes on, and its row
 ;;   stays to join it again.  `overlook-agent-kill', which the dashboard
 ;;   uses, ends it.
+;; - The service keeps the conversations to resume and knows which turns
+;;   you have seen, so every frontend shows the same.
 ;; - The dashboard marks who spawned an agent and the messages waiting
 ;;   for it, and has a Personas section.
 ;;
@@ -86,6 +88,11 @@ That is after `overlook-session-host-rejoin', when the projects are there.")
 (defvar-local overlook-service--opened nil
   "The session this buffer was opened for, which takes a while to load.")
 (defvar-local overlook-service--ending nil "Non-nil when this agent ends with its buffer.")
+(defvar-local overlook-service--unseen nil
+  "What the service last knew of this agent's last turn: nil for seen.
+It is `told' when the service has just been told it was.")
+(defvar overlook-service--closing nil "Non-nil while closing an agent to resume it later.")
+(defvar overlook-service--importing nil "Non-nil while the service takes over saved agents.")
 (dolist (variable '(overlook-service--as overlook-service--project overlook-service--draft))
   (put variable 'permanent-local t))
 
@@ -168,6 +175,7 @@ It starts one again that disappears without saying so."
     (if-let* ((process (overlook-session-host--connect)))
         (let ((rest ""))
           (setq overlook-service--process process
+                overlook-service--importing nil
                 overlook-service--frontend nil)
           (set-process-sentinel process
                                 (lambda (process _event)
@@ -238,10 +246,95 @@ stand for the agent's."
     (overlook-service--buffer agent)))
 
 (defun overlook-service--saved (buffer)
-  "The entry keeping agent BUFFER's id for when it is resumed."
-  (when-let* ((id (or (alist-get 'id (overlook-service--agent buffer))
-                      (car (buffer-local-value 'overlook-service--as buffer)))))
-    `((courier . ,id))))
+  "The entries keeping agent BUFFER's id and that the service has it."
+  (let ((agent (overlook-service--agent buffer)))
+    (append
+     (when-let* ((id (or (alist-get 'id agent)
+                         (car (buffer-local-value 'overlook-service--as buffer)))))
+       `((courier . ,id)))
+     (and agent '((service . t))))))
+
+(defun overlook-service--as-saved (conversation)
+  "CONVERSATION, which the service saved, as in `overlook-agent-saved'."
+  (let-alist conversation
+    `((agent . ,.kind)
+      (root . ,(file-name-as-directory .dir))
+      (session . ,.session)
+      (project . ,(and (not (equal .project "")) .project))
+      (title . ,.title)
+      (active . ,(and .active (float-time (date-to-time .active))))
+      (courier . ,.id)
+      (service . t))))
+
+(defun overlook-service--import (entries)
+  "Have the service take over ENTRIES, agents that only Emacs had saved."
+  (when (and entries (not overlook-service--importing))
+    (setq overlook-service--importing t)
+    (overlook-service-call
+     "keep"
+     `((args . ,(vconcat
+                 (mapcar (lambda (saved)
+                           (let-alist saved
+                             `((session . ,.session) (kind . ,.agent) (id . ,.courier)
+                               (dir . ,(directory-file-name (expand-file-name .root)))
+                               (project . ,.project) (title . ,.title)
+                               ,@(and .active
+                                      `((active . ,(format-time-string "%FT%TZ" .active t)))))))
+                         entries))))
+     (lambda (_)
+       (setq overlook-service--importing nil)
+       (dolist (saved entries)
+         (setcdr (last saved) (list (cons 'service t))))))))
+
+(defun overlook-service--sync-saved ()
+  "Have `overlook-agent-saved' list what the service saved.
+Also kept are the agents left, which go on, and those the service cannot
+run, such as over TRAMP."
+  (when (and overlook-agent--saved-loaded (assq 'saved overlook-service--view))
+    (let* ((session (lambda (entry) (alist-get 'session entry)))
+           (open (delq nil (mapcar #'overlook-service--session (overlook-agent-buffers))))
+           (running (mapcar session (overlook-service--agents)))
+           (theirs (mapcar (lambda (conversation)
+                             (let ((saved (overlook-service--as-saved conversation)))
+                               ;; Rows hold on to the entry itself.
+                               (or (car (member saved overlook-agent-saved)) saved)))
+                           (alist-get 'saved overlook-service--view)))
+           (known (mapcar session theirs))
+           (ours (seq-remove (lambda (saved)
+                               (or (member (funcall session saved) known)
+                                   (and (alist-get 'service saved)
+                                        (not (member (funcall session saved) running)))))
+                             overlook-agent-saved))
+           (entries (seq-remove (lambda (saved) (member (funcall session saved) open))
+                                (append ours theirs))))
+      (overlook-service--import
+       (seq-filter (lambda (saved)
+                     (and (not (alist-get 'service saved))
+                          (stringp (funcall session saved))
+                          (not (member (funcall session saved) running))
+                          (not (file-remote-p (alist-get 'root saved)))
+                          (member (alist-get 'agent saved)
+                                  (alist-get 'kinds overlook-service--view))))
+                   entries))
+      (setq overlook-agent-saved entries))))
+
+(defun overlook-service--forget (saved)
+  "Have the service forget SAVED, unless only Emacs has it."
+  (when (and overlook-service--view (alist-get 'service saved))
+    (overlook-service--forgotten 'session (alist-get 'session saved))))
+
+(defun overlook-service--forget-project (name)
+  "Have the service forget the saved agents of project NAME."
+  (when overlook-service--view
+    (overlook-service--forgotten 'project name)))
+
+(defun overlook-service--forgotten (key value)
+  "Have the service forget the saved conversations whose KEY is VALUE."
+  ;; They would show again until its answer.
+  (setf (alist-get 'saved overlook-service--view)
+        (seq-remove (lambda (conversation) (equal (alist-get key conversation) value))
+                    (alist-get 'saved overlook-service--view)))
+  (overlook-service-call "forget" `((args . ((,key . ,value))))))
 
 (defun overlook-service--open (agent)
   "Open AGENT, which has no buffer, in its project; return the buffer."
@@ -301,6 +394,32 @@ stand for the agent's."
                                      (overlook-service--sync)))))
       (with-current-buffer buffer (setq overlook-service--draft draft))
       (overlook-agent-call buffer 'insert draft))))
+
+(defun overlook-service--sync-seen (buffer agent)
+  "Settle whether the user has seen how the last turn of AGENT in BUFFER ended."
+  (let ((status (buffer-local-value 'overlook-agent-status buffer))
+        (turn (buffer-local-value 'overlook-agent-turn buffer))
+        (unseen (buffer-local-value 'overlook-service--unseen buffer)))
+    (with-current-buffer buffer
+      (cond
+       ((not (alist-get 'unseen agent))
+        (setq overlook-service--unseen nil)
+        ;; Another frontend showed it.
+        (when (eq unseen t) (overlook-agent-seen buffer)))
+       ((or (eq unseen 'told) (not (eq status 'idle)))
+        (unless unseen (setq overlook-service--unseen t)))
+       ((or unseen turn)
+        (setq overlook-service--unseen 'told)
+        (overlook-service-call "seen" `((args . ((session . ,(alist-get 'session agent)))))))
+       ;; One just opened: the turn ended before.
+       ((overlook-agent-session buffer)
+        (setq overlook-service--unseen t)
+        (let ((overlook-agent-notify-function #'ignore))
+          (overlook-agent--set-status 'done)))))))
+
+(defun overlook-service--restored ()
+  "Look anew at whether this agent's last turn was seen: its replay looks like one."
+  (setq overlook-service--unseen nil))
 
 (defun overlook-service--sync-persona (buffer agent)
   "Keep BUFFER, of an AGENT running a persona, out of the projects, and name it."
@@ -362,6 +481,7 @@ For `overlook-agent-shell-claude-accounts-function'."
             (overlook-service--sync-project buffer agent)
             (overlook-service--sync-account buffer agent)
             (overlook-service--sync-persona buffer agent)
+            (overlook-service--sync-seen buffer agent)
             (overlook-service--sync-draft buffer agent))
            ((or (not overlook-service--opening) (gethash session overlook-service--known)))
            (t
@@ -378,6 +498,7 @@ For `overlook-agent-shell-claude-accounts-function'."
         (unless (or (overlook-service--agent buffer)
                     (not (with-current-buffer buffer (derived-mode-p 'agent-shell-mode))))
           (overlook-service--adopt buffer)))
+      (overlook-service--sync-saved)
       (overlook-service--show-asked)
       (overlook-service--show-pending)
       (when (process-live-p overlook-service--process)
@@ -528,7 +649,14 @@ Emacs names the sessions it starts, the service the others."
                             (overlook-service--agent buffer)
                             (overlook-service--session buffer))))
     (with-current-buffer buffer (setq overlook-service--ending t))
-    (overlook-service-call "close" `((session . ,session)))))
+    (if overlook-service--closing
+        (overlook-service-call "close" `((session . ,session)))
+      (overlook-service-call "kill" `((args . ((session . ,session))))))))
+
+(defun overlook-service--close (close &rest args)
+  "Call CLOSE with ARGS, the service saving the conversations that end."
+  (let ((overlook-service--closing t))
+    (apply close args)))
 
 (defun overlook-service--restart (restart &rest args)
   "Call RESTART with ARGS once this shell's agent is told to end.
@@ -548,7 +676,9 @@ A shell only leaves its agent otherwise."
                                   overlook-agent-saved)))))
 
 (defun overlook-service--watch-kill ()
-  "Notice when this agent's buffer is killed."
+  "Notice when this agent's buffer is killed, and which session it resumes."
+  (when-let* ((session (alist-get 'session overlook-agent-resuming)))
+    (setq overlook-service--opened session))
   (add-hook 'kill-buffer-hook #'overlook-service--left -50 t))
 
 (defun overlook-service-hand-off (kind directory prompt &optional callback)
@@ -790,6 +920,7 @@ TEXT defaults to the region.  NAME is read when there are several."
   (overlook-toggle-hooks
    overlook-service-mode
    '((overlook-agent-changed-hook overlook-service--changed)
+     (overlook-agent-restored-hook overlook-service--restored)
      (overlook-agent-row-marks overlook-service--mark)
      (overlook-agent-command-functions overlook-service--continue-commands)
      (overlook-agent-hide-functions overlook-service--persona-p)
@@ -804,6 +935,9 @@ TEXT defaults to the region.  NAME is read when there are several."
         (overlook-session-host-mode 1)
         (setq overlook-usage-source-function #'overlook-service--usage)
         (advice-add 'overlook-agent-kill :before #'overlook-service--end)
+        (advice-add 'overlook-agent-close :around #'overlook-service--close)
+        (advice-add 'overlook-agent-forget :before #'overlook-service--forget)
+        (advice-add 'overlook-agent-forget-project :before #'overlook-service--forget-project)
         (advice-add 'agent-shell-restart :around #'overlook-service--restart)
         (setq overlook-session-host-command-function #'overlook-service--command
               overlook-session-host-rejoin-function #'overlook-service--rejoin
@@ -814,6 +948,9 @@ TEXT defaults to the region.  NAME is read when there are several."
         (overlook-service--connect))
     (setq overlook-usage-source-function nil)
     (advice-remove 'overlook-agent-kill #'overlook-service--end)
+    (advice-remove 'overlook-agent-close #'overlook-service--close)
+    (advice-remove 'overlook-agent-forget #'overlook-service--forget)
+    (advice-remove 'overlook-agent-forget-project #'overlook-service--forget-project)
     (advice-remove 'agent-shell-restart #'overlook-service--restart)
     (setq overlook-session-host-command-function nil
           overlook-session-host-rejoin-function #'overlook-session-host--resume-left

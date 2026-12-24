@@ -309,10 +309,5 @@ PROJECT's worktrees."
                     'help-echo "Agents needing you: waiting, failed or done"))))
        "  "))))
 
-
-(defun overlook-agent--row-data (row)
-  "Compatibility adapter for agent ROW's business data."
-  (overlook-data (overlook-row-id row)))
-
 (provide 'overlook-agent-view)
 ;;; overlook-agent-view.el ends here

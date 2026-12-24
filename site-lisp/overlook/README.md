@@ -216,8 +216,7 @@ turn on.
 | `overlook-agent-diff` | each file edit an agent finishes shown as a diff beside the agent, approved or not; the buffer holds the turn's edits and pops up only while the agent is shown, in a side window on the right that comes and goes with the agent: showing the agent in a main window brings it back, showing anything else there closes it; killing the agent, as restarting it does, kills its diffs |
 | `overlook-markers` | folders of several repos as one project |
 | `overlook-usage` (+ `-deepseek`) | plan usage and balances |
-| `overlook-service` | agents run, named and connected by a separate daemon, `overlook-sessiond`; personas |
-| `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by a separate daemon, `overlook-sessiond` |
+| `overlook-service` | agents run, named, saved and connected by a separate daemon, `overlook-sessiond`; personas |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
 | `overlook-process` (+ `-ghostel`) | the compilations and [ghostel](https://github.com/dakra/ghostel) terminals running in each project |
 
@@ -363,57 +362,8 @@ Emacs is its frontend.  On the dashboard:
 - Killing an agent's buffer only leaves it; killing its row ends it.
 - A Personas section lists the lasting identities agents can take on.
   `overlook-service-ask` sends one a question and shows it.
-
-### From your phone: overlook-remote
-
-A daemon, `overlook-sessiond`, serves the page; it is a program of its own
-and not part of this package.  Emacs connects to it over a unix socket and
-publishes the dashboard and the agents.  With the daemon running:
-
-```elisp
-(require 'overlook-remote-bridge)
-(overlook-remote-bridge-mode 1)  ; M-x overlook-remote-bridge-url copies the address
-```
-
-The page has three tabs: **Agents**, sorted by what needs you, with permission
-buttons on the row; **Projects**, with their agents, tasks and changed files;
-and **Usage**. It follows the system's light / dark mode, and its scripts and
-styles are served locally, with no framework, CDN or build step. It shows:
-
-- **The dashboard**, populated by the same modules as in Emacs and streamed as
-  it changes, sending only what changed.  Touch and hold a row (or
-  right-click, or Shift+F10) for its actions: kill an agent, resume or forget
-  a saved one, start a persona, start an agent in a project, delete a
-  worktree; a project's or persona's own page has them under `⋯`.  Those that
-  lose something ask first.  `+` starts an agent: pick the engine, tap the
-  project.  Forms keep unfinished input until a successful submission or the
-  page is reloaded.
-- **An agent's page**, for the agents the daemon runs (see
-  `overlook-service` above): prompts, replies and tool calls as they come,
-  answers, attachments, a queue and settings, whether Emacs runs or not.
-  Emacs adds what only it knows, such as the project, and the actions only it
-  can do: reload, a fresh conversation and, when supported, fork.
-
-An agent Emacs runs itself, such as one over TRAMP, is a row with its state
-and commands, but cannot be talked to from the phone.
-
-While the mode is on, the dashboard's mode line shows whether Emacs is
-connected to the daemon.  The daemon keeps serving the page while Emacs
-is away, and shows that Emacs is not connected.
-
-`M-x overlook-remote-bridge-url` copies the address, preferring this
-machine's Tailscale address, so a phone in the same tailnet reaches the
-page from any network.  The page and its scripts are served to anyone;
-every call for data needs the token, which the address carries after `#`,
-so the browser keeps it and never sends it in the address.  Over plain
-HTTP anyone watching the network can read it: serve only a network you
-trust, reach it over a VPN such as Tailscale, or give the daemon TLS
-files.  `M-x overlook-remote-bridge-new-token` shuts out every page opened
-before.
-
-On iOS, open that address in Safari, then add it to the Home Screen.  The
-page keeps `#token` in its address so the Home Screen app can
-authenticate with its own storage.
+- Agents that ended and turns not looked at yet are the daemon's to know, so
+  each of its frontends, such as its page for a phone, shows the same.
 
 ### Keeping the agents up to date
 
@@ -445,7 +395,6 @@ authenticate with its own storage.
 | `overlook-agent-shell-handoff` | draft a handoff of an agent's task to another agent, from its transcript |
 | `overlook-agent-shell-claude-switch-account` | pick the Claude account agents started or resumed from now on run as |
 | `overlook-service-ask` | ask a persona, starting it if need be; the region is the default question |
-| `overlook-remote-bridge-mode`, `overlook-remote-bridge-url`, `overlook-remote-bridge-new-token` | connect to the phone page's daemon; copy its address; replace its token |
 | `overlook-agent-worktree` | pick an agent in agent-shell's picker (`overlook-agent-preferred-names` first, the first preselected) and a branch, and start it in that worktree of the current project, made from the remote's default branch if missing; the branch of the main checkout starts it there instead. agent-shell then offers a past session there, as `agent-shell-session-strategy` says |
 | `(overlook-agent-worktree-command NAME)` | returns a command that does the same for agent NAME, asking only for the branch; bind it to start a given agent this way |
 | `overlook-agent-diff-show` | show the diffs of this agent's edits in this turn, or the last |
@@ -649,13 +598,12 @@ unsent, and what to do once the agent started.
 **Other views** draw the same model: `overlook-model` gathers it,
 `overlook-latest-model` gives the one the dashboard last drew while
 nothing has changed since, and `overlook-after-model-hook` and
-`overlook-refresh-hook` tell a view when to look again, as overlook-remote
-does.
+`overlook-refresh-hook` tell a view when to look again.
 
 A view calls `overlook-start-updates` with its own symbol while active,
 then `overlook-stop-updates` with that symbol when it closes.  All views
-share one tick timer; stopping one leaves the others running.  The phone
-page subscribes independently and needs no dashboard buffer.  Refreshing
+share one tick timer; stopping one leaves the others running, and none
+needs a dashboard buffer.  Refreshing
 invalidates the model; the Emacs view schedules its own redraw.
 
 **Other backends**: another workspace implementation drives overlook by
@@ -684,8 +632,7 @@ Any of them may change without notice.
 
 ## Development
 
-The public entry points remain `overlook`, `overlook-agent` and
-`overlook-remote-bridge`.  Their implementation layers are:
+The public entry points are `overlook` and `overlook-agent`.  Their implementation layers are:
 
 | Layer | Responsibility | Dependencies within overlook |
 |---|---|---|
@@ -701,28 +648,16 @@ The public entry points remain `overlook`, `overlook-agent` and
 | `overlook-usage-subscription` | asynchronous subscription queries, credential reads and backoff | usage |
 | `overlook-agent-resume` | session-bound continuation on quota recovery | agent, usage |
 | `overlook-data` | shared business queries and resource identities | agent core |
-| `overlook-remote-bridge-data` | protocol payloads from rows and agents | data, row |
-| `overlook-remote-bridge` | daemon connection, publishing and commands | bridge data, agent session |
 | `overlook-worktree` | Git checkout operations | none |
 
-Dashboard JSON contains business data, not Emacs faces or layout segments.
-Each node has `kind`, `title`, `children`, opaque `id` / `hash`, and any available
-commands. Agent nodes add provider, status, full title, brief, context and duration;
-usage nodes carry window values and reset timestamps; files carry paths and numeric
-change counts. Tasks carry text, due date and state, with completion exposed as a
-command. `overlook-data-functions` queries business keys without a display row;
-Emacs rows and remote DTOs share these queries. `overlook-row-data-functions`
-remains an extension compatibility adapter, with plain text fallback for legacy
-rows. Dashboard composition and allowlisted commands still use the shared row
-model; business fields never parse built-in display segments. The browser owns
-fonts, colors, progress bars, task controls and navigation.
+`overlook-data-functions` queries business keys without a display row, as
+plists of plain values: no faces, glyphs or formatted numbers.
 
-The daemon, its wire contracts and the page are not in this repository.
+The daemon and its other frontends are not in this repository.
 
 Rows, model collection and agent state load without Magit or a dashboard
 buffer.  Interactive visit operations delegate to the Emacs view when
-invoked.  Session files and browser response formats remain shared across
-these layers.
+invoked.  Session files remain shared across these layers.
 
 ```sh
 OVERLOOK_INSTALL_DEPS=1 make test lint

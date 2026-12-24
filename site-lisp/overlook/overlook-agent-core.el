@@ -165,6 +165,9 @@ END is nil while the turn runs.")
 (defvar overlook-agent-attention-hook nil
   "Hook run in an agent's buffer when it asks the user for permission or an answer.")
 
+(defvar overlook-agent-restored-hook nil
+  "Hook run in an agent's buffer when its resumed conversation is all there.")
+
 (defvar overlook-agent-event-functions nil
   "Functions of an agent buffer and an EVENT in it, for views following it live.
 EVENT is a plist whose :type is one of
@@ -457,7 +460,9 @@ of a resumed session's history, which reads as work but was none."
     (pcase event
       ('restored
        (setq overlook-agent-turn nil)
-       (overlook-agent--set-status 'idle))
+       (run-hooks 'overlook-agent-restored-hook)
+       (overlook-agent--set-status 'idle)
+       (overlook-agent-changed))
       ('finished (unless (eq overlook-agent-status 'failed)
                    (overlook-agent--set-status
                     (cond ((overlook-agent--seen-p) 'idle)
