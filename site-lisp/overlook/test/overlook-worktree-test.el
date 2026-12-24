@@ -16,7 +16,7 @@
       (unless (eql status 0)
         (ert-fail (buffer-string))))))
 
-(ert-deftest overlook-worktree-loads-without-courier-or-dashboard ()
+(ert-deftest overlook-worktree-loads-without-the-dashboard ()
   (overlook-worktree-test--batch
    (list (file-name-directory (locate-library "overlook-worktree")))
    '(progn
@@ -24,10 +24,9 @@
       (let ((overlook-worktree-directory "trees"))
         (cl-assert (equal (overlook-worktree-path "/tmp/project" "fix/login")
                           "/tmp/project/trees/fix-login/")))
-      (cl-assert (not (featurep 'overlook-courier)))
       (cl-assert (not (featurep 'overlook))))))
 
-(ert-deftest overlook-repo-discovers-worktrees-without-courier ()
+(ert-deftest overlook-repo-discovers-worktrees-without-agents ()
   (overlook-worktree-test--batch
    load-path
    '(progn
@@ -40,7 +39,6 @@
               (cl-assert (equal (overlook-repo--worktrees root)
                                 (list (cons tree "fix")))))
           (delete-directory root t)))
-      (cl-assert (not (featurep 'overlook-courier)))
       (cl-assert (not (featurep 'overlook-agent))))))
 
 (require 'overlook-worktree)

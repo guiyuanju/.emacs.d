@@ -210,13 +210,13 @@ turn on.
 |---|---|
 | `overlook-tabspaces` | projects from the tabs of tabspaces; a buffer of no file and no project, such as `*scratch*`, uses its tab's project in project.el commands |
 | `overlook-repo` | changed repos and worktrees under each project |
-| `overlook-worktree` | Git worktree operations, independent of agents and courier |
+| `overlook-worktree` | Git worktree operations, independent of agents |
 | `overlook-agent`, `overlook-agent-shell` | agents under each project, run in agent-shell |
 | `overlook-agent-worktree` | agents started in a worktree of their project, from the keyboard or the dashboard |
 | `overlook-agent-diff` | each file edit an agent finishes shown as a diff beside the agent, approved or not; the buffer holds the turn's edits and pops up only while the agent is shown, in a side window on the right that comes and goes with the agent: showing the agent in a main window brings it back, showing anything else there closes it; killing the agent, as restarting it does, kills its diffs |
 | `overlook-markers` | folders of several repos as one project |
 | `overlook-usage` (+ `-deepseek`) | plan usage and balances |
-| `overlook-agent-courier` | agents messaging, spawning and watching each other; personas |
+| `overlook-service` | agents run, named and connected by a separate daemon, `overlook-sessiond`; personas |
 | `overlook-remote-bridge` | the dashboard and the agents in a phone's browser, served by a separate daemon, `overlook-sessiond` |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
 | `overlook-process` (+ `-ghostel`) | the compilations and [ghostel](https://github.com/dakra/ghostel) terminals running in each project |
@@ -311,8 +311,8 @@ user attention. Closing the laptop lid can still suspend execution.
 ```
 
 An agent's own background commands are invisible to you and die with
-it.  The `overlook` command in `bin/`, on the PATH of agents that
-courier starts, runs them in Emacs instead: in a buffer of the
+it.  The `overlook` command in `bin/`, put on the PATH
+of your agents, runs them in Emacs instead: in a buffer of the
 agent's project, listed on the dashboard, outliving the agent's turn.
 
 ```sh
@@ -338,38 +338,31 @@ shell runs the same programs.  Programs run through
 `overlook-process-run-function`: a comint compilation buffer, or with
 `overlook-process-ghostel-mode` an interactive ghostel-compile buffer.
 Waiting happens in the script, so Emacs never blocks.  The
-`overlook-process` skill tells agents to use it; like courier's skills,
-it is linked into `overlook-courier-skill-directories`.
+`overlook-process` skill tells agents to use it; link it from
+`~/.claude/skills/` or `~/.codex/skills/`.
 
 `overlook run` runs what it is given, as the agent's own shell would,
 but under one command name: an agent's permission rules see `overlook run`,
 not the command, so do not allow it without asking.
 
-### Agents working together: courier
+### Agents working together
 
 ```elisp
-(require 'overlook-agent-courier)
-(overlook-agent-courier-mode 1)
+(require 'overlook-service)
+(when (overlook-service-installed-p) (overlook-service-mode 1))
 ```
 
-Agents get a `courier` command to message, spawn and monitor each other;
-see [courier](docs/courier.md).  On the dashboard:
+`overlook-sessiond`, a daemon that is not part of this package, runs the
+agents, so they outlive Emacs, and gives them a `courier` command to
+message, spawn and monitor each other.  With `overlook-service-mode`
+Emacs is its frontend.  On the dashboard:
 
-- A spawned agent opens in the project whose root holds the folder it works in,
-  else in the project of the `.overlook` folder holding it, opened in the
-  background, else in its parent's.  Its row shows `← parent`, and `✉N` while messages
-  wait for it.
-- `courier spawn --effort LEVEL` starts it at that reasoning effort,
-  through the session option `overlook-agent-shell-effort-options` names
-  (Claude's `effort`, Codex's `reasoning_effort`).  `--worktree BRANCH`
-  starts it in a Git worktree of its own, listed under the project.
-  `--handoff` starts it for you instead: it gets no parent, is told
-  nothing about courier, and its task waits unsent at its prompt for you
-  to check and send.
-- **Personas**: folders in `overlook-courier-persona-directories` give an
-  agent a lasting id, role and memory.  A Personas section lists them;
-  messaging one nobody runs starts it.  A persona listing several engines
-  starts on the first whose plan is not near its limit.
+- A spawned agent opens in the project it works in.  Its row shows
+  `← parent`, and `✉N` while messages wait for it.  One handed off to you
+  has its task at its prompt, unsent.
+- Killing an agent's buffer only leaves it; killing its row ends it.
+- A Personas section lists the lasting identities agents can take on.
+  `overlook-service-ask` sends one a question and shows it.
 
 ### From your phone: overlook-remote
 
@@ -415,9 +408,6 @@ styles are served locally, with no framework, CDN or build step. It shows:
   The session menu offers reload, a fresh conversation and, when supported,
   fork; reload and restart ask for confirmation. Close Agent ends the live
   session after confirmation and keeps a resumable entry when supported.
-  For gptel personas, **Model** selects from the configured backend’s models
-  for subsequent prompts in this conversation; a fresh conversation restores
-  the persona default.
   Long prompts and code have expandable previews. Message times, unread counts and
   paged earlier activity come from the backend.
 
@@ -468,9 +458,7 @@ authenticate with its own storage.
 | `overlook-agent-send` | paste the region, or an `@` reference to the file, into this project's agent |
 | `overlook-agent-shell-handoff` | draft a handoff of an agent's task to another agent, from its transcript |
 | `overlook-agent-shell-claude-switch-account` | pick the Claude account agents started or resumed from now on run as |
-| `overlook-persona-start`, `overlook-persona-new` | start a persona, or make one |
-| `overlook-persona-converse-toggle` | hide the conversation shown here, else show the latest one, else start one |
-| `overlook-persona-converse` | start a new conversation with a persona that may run several times; with `C-u`, pick its engine |
+| `overlook-service-ask` | ask a persona, starting it if need be; the region is the default question |
 | `overlook-remote-bridge-mode`, `overlook-remote-bridge-url`, `overlook-remote-bridge-new-token` | connect to the phone page's daemon; copy its address; replace its token |
 | `overlook-agent-worktree` | pick an agent in agent-shell's picker (`overlook-agent-preferred-names` first, the first preselected) and a branch, and start it in that worktree of the current project, made from the remote's default branch if missing; the branch of the main checkout starts it there instead. agent-shell then offers a past session there, as `agent-shell-session-strategy` says |
 | `(overlook-agent-worktree-command NAME)` | returns a command that does the same for agent NAME, asking only for the branch; bind it to start a given agent this way |
@@ -638,15 +626,14 @@ docstring.
 
 Call `overlook-refresh` when something you show changed.
 `overlook-detach` keeps a buffer out of every project, even once
-shown, as courier does with the agents running a persona.  With
+shown, as `overlook-service` does with the agents running a persona.  With
 `overlook-tabspaces-mode` such a buffer still belongs to every tab, like
 `tabspaces-include-buffers`, so buffer switching reaches it anywhere.
 
 **Worktrees**: `overlook-worktree` creates, lists and removes project
-checkouts, including folders of several repos.  It has no dashboard or
-courier dependency.  `overlook-worktree-directory` and
+checkouts, including folders of several repos.  It has no dashboard
+dependency.  `overlook-worktree-directory` and
 `overlook-worktree-marker` configure their location and project marker.
-`overlook-courier-worktree` starts agents in them.
 `overlook-add-hint` adds a key to the Keys section, last on the
 dashboard; `overlook-hints` holds them.  `overlook-agent-worktree-task-functions` tells `w` on the dashboard the
 task a row stands for: its project, a branch name, the prompt to leave
@@ -694,15 +681,15 @@ Agent consumers use `overlook-agent-ready-p` and `overlook-agent-submit`
 for prompt delivery.  `overlook-agent-call` invokes an optional identity
 capability in the agent's buffer, returning nil when absent and letting
 errors propagate.  A frontend whose buffer cannot simply be renamed
-supplies a `rename` capability, used when courier names a persona's
+supplies a `rename` capability, used to name a persona's
 buffer.  `overlook-agent-title`, `overlook-agent-brief`,
 `overlook-agent-reply` and `overlook-agent-choices` provide display values.
 `overlook-agent-form` exposes a pending structured question;
 `overlook-agent-answer` submits or declines it by form ID with field values.
 Remote exposes this through `POST /api/answer` with `id`, `form`, `action`
 (`accept` or `decline`) and a `values` object keyed by field name.
-Readiness and submission are shared; courier mailboxes and remote prompt
-queues retain their own delivery and retry policies.
+Readiness and submission are shared; the remote prompt queue retains its
+own delivery and retry policy.
 
 ## Caveats
 
@@ -733,7 +720,6 @@ The public entry points remain `overlook`, `overlook-agent` and
 | `overlook-remote-bridge-data` | protocol payloads from rows, agents and events | data, row |
 | `overlook-remote-bridge` | daemon connection, publishing, commands and the prompt queue | bridge data, agent session |
 | `overlook-worktree` | Git checkout operations | none |
-| `overlook-courier-worktree` | agent spawning in worktrees | worktree, courier |
 
 Dashboard JSON contains business data, not Emacs faces or layout segments.
 Each node has `kind`, `title`, `children`, opaque `id` / `hash`, and any available

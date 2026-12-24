@@ -139,6 +139,19 @@ BODY sees the sessions `resumed' and projects `opened', latest first."
     (should (equal resumed '("mine")))
     (should (equal opened '("p")))))
 
+(ert-deftest overlook-session-host-rejoins-as-the-loaded-configuration-says ()
+  (let ((overlook-session-host-rejoin-function #'ignore) (got nil))
+    (cl-letf* ((require (symbol-function 'require))
+               ((symbol-function 'overlook-session-host--list)
+                (lambda (callback) (funcall callback '(session))))
+               ((symbol-function 'require)
+                (lambda (feature &rest args)
+                  (if (eq feature 'overlook)
+                      (setq overlook-session-host-rejoin-function (lambda (sessions) (setq got sessions)))
+                    (apply require feature args)))))
+      (overlook-session-host-rejoin))
+    (should (equal got '(session)))))
+
 (ert-deftest overlook-session-host-notifies-once-of-a-rejoined-agent-waiting ()
   (with-temp-buffer
     (setq-local overlook-agent-status 'waiting)

@@ -24,8 +24,7 @@
 ;;; Commentary:
 
 ;; With `overlook-service-mode' on, overlook-sessiond decides how agents
-;; run and passes their messages, and Emacs shows them.  It replaces
-;; `overlook-agent-courier-mode'.
+;; run and passes their messages, and Emacs shows them.
 ;;
 ;; - A shell asks the service for an agent by name.  Its command,
 ;;   environment, model and id come from the service's configuration.
@@ -38,8 +37,7 @@
 ;;   for it, and has a Personas section.
 ;;
 ;; Agents the service does not run, such as those over TRAMP, get no
-;; messages.  Personas on engines of `overlook-courier-persona-engines'
-;; run in Emacs and are listed with the others.
+;; messages.
 
 ;;; Code:
 
@@ -47,15 +45,10 @@
 (require 'overlook-agent-shell)
 (require 'overlook-session-host)
 
-(declare-function overlook-agent-courier-mode "overlook-agent-courier" (&optional arg))
-(declare-function overlook-courier-agent "overlook-courier" (id))
-(declare-function overlook-courier-agent-buffer "overlook-courier" (agent))
-(declare-function overlook-courier-persona "overlook-courier-persona" (name))
-(declare-function overlook-courier-persona-engine-names "overlook-courier-persona" (persona))
-(declare-function overlook-courier-persona-names "overlook-courier-persona" ())
-(declare-function overlook-courier-persona-start "overlook-courier-persona" (name &rest args))
 (declare-function overlook-usage-near-limit-p "overlook-usage" (agent))
 (declare-function acp--make-system-prompt-param "acp" (&rest args))
+(declare-function agent-shell-make-agent-config "agent-shell" (&rest args))
+(declare-function agent-shell--make-acp-client "agent-shell" (&rest args))
 (declare-function agent-shell--current-shell "agent-shell" ())
 (declare-function agent-shell-session-id "agent-shell" ())
 (declare-function agent-shell--mcp-servers "agent-shell" ())
@@ -63,8 +56,6 @@
 
 (defvar agent-shell--state)
 (defvar agent-ui-session)
-(defvar overlook-courier-persona-engines)
-(defvar overlook-agent-courier-mode)
 (defvar overlook-service-mode)
 
 (defvar overlook-service--process nil "The connection to the service, or nil.")
@@ -77,6 +68,7 @@
 That is after `overlook-session-host-rejoin', when the projects are there.")
 (defvar overlook-service--syncing nil)
 (defvar overlook-service--draft-timer nil "Timer looking again for a prompt to put a draft at.")
+(defvar overlook-service--asked nil "The persona to show once it has a buffer.")
 (defvar overlook-service--frontend nil "What the service was last told of this Emacs.")
 
 (defvar-local overlook-service--as nil
@@ -337,6 +329,7 @@ stand for the agent's."
         (unless (or (overlook-service--agent buffer)
                     (not (with-current-buffer buffer (derived-mode-p 'agent-shell-mode))))
           (overlook-service--adopt buffer)))
+      (overlook-service--show-asked)
       (when (process-live-p overlook-service--process)
         (overlook-service--tell-frontend)))
     (overlook-refresh)))
@@ -360,9 +353,21 @@ stand for the agent's."
   (let ((name (car (overlook-agent-shell--origin))))
     (and (member name (alist-get 'kinds overlook-service--view)) name)))
 
+(defun overlook-service--config (kind)
+  "An `agent-shell' config for KIND, which only the service knows how to run."
+  (unless (member kind (alist-get 'kinds overlook-service--view))
+    (user-error "No agent %s" kind))
+  (let ((name (capitalize kind)))
+    (agent-shell-make-agent-config
+     :identifier (intern kind) :mode-line-name name :buffer-name name
+     :shell-prompt (concat name "> ") :shell-prompt-regexp (concat (regexp-quote name) "> ")
+     ;; `overlook-service--command' has the service run it instead.
+     :client-maker (lambda (buffer)
+                     (agent-shell--make-acp-client :command kind :context-buffer buffer)))))
+
 (defun overlook-service--effort (kind)
   "The reasoning effort this shell is to start KIND at, or nil.
-The service makes the settings, so agent-shell must not."
+The service makes the settings, so `agent-shell' must not."
   (let* ((config (map-elt agent-shell--state :agent-config))
          (options (map-elt config :default-config-options))
          (effort (alist-get (alist-get kind overlook-agent-shell-effort-options nil nil #'equal)
@@ -482,6 +487,30 @@ CALLBACK, if any, is called with its id."
   (overlook-service-call "spawn" `((args . ((persona . ,name) (agent . ,(or engine "")))))
                          (lambda (value) (message "Started %s" (alist-get 'id value)))))
 
+(defun overlook-service--show-asked ()
+  "Show the persona asked last, once it has a buffer."
+  (when-let* ((name overlook-service--asked)
+              (buffer (overlook-service-buffer name)))
+    (setq overlook-service--asked nil)
+    (display-buffer buffer)))
+
+(defun overlook-service-ask (name text)
+  "Send persona NAME the message TEXT, starting it if need be, and show it.
+TEXT defaults to the region.  NAME is read when there are several."
+  (interactive
+   (let* ((names (or (overlook-service--persona-names) (user-error "No personas")))
+          (name (if (cdr names)
+                    (completing-read "Ask persona: " names nil t)
+                  (car names))))
+     (list name (read-string (format "Ask %s: " name)
+                             (when (use-region-p)
+                               (buffer-substring-no-properties (region-beginning) (region-end)))))))
+  (when (string-blank-p text) (user-error "Nothing to ask"))
+  (overlook-service-call "courier" `((args . ((args . ["send" ,name ,text]))))
+                         (lambda (_)
+                           (setq overlook-service--asked name)
+                           (overlook-service--show-asked))))
+
 (defun overlook-service--agent-commands (buffer)
   "Row commands of a persona's agent in BUFFER."
   (list (list :name "open" :label "Open" :run (lambda () buffer))
@@ -545,54 +574,21 @@ CALLBACK, if any, is called with its id."
                                           (overlook-service--start-persona name engine)))))))
      :children (and several (mapcar #'overlook-service--agent-row agents)))))
 
-(defun overlook-service--local-personas ()
-  "Names of the personas Emacs runs itself."
-  (when (bound-and-true-p overlook-courier-persona-engines)
-    (seq-filter (lambda (name)
-                  (assoc (car (overlook-courier-persona-engine-names (overlook-courier-persona name)))
-                         overlook-courier-persona-engines))
-                (overlook-courier-persona-names))))
-
-(defun overlook-service--local-row (name)
-  "The row of persona NAME, which runs in Emacs."
-  (let* ((persona (overlook-courier-persona name))
-         (agent (overlook-courier-agent name))
-         (buffer (and agent (overlook-courier-agent-buffer agent)))
-         (live (buffer-live-p buffer))
-         (backend (downcase (or (plist-get persona :backend) "")))
-         (start (lambda ()
-                  (overlook-courier-persona-start name)
-                  (overlook-courier-agent-buffer (overlook-courier-agent name)))))
-    (overlook-row
-     :id (if live (cons 'agent buffer) (cons 'persona name))
-     :content (list (overlook-service--persona-icon
-                     (if (assoc backend overlook-agent-icons)
-                         backend
-                       (car (overlook-courier-persona-engine-names persona)))
-                     buffer)
-                    " " name
-                    (overlook-align-right (propertize (if live "" "offline") 'face 'shadow) 1))
-     :action (if live (lambda () (overlook-agent-visit buffer)) start)
-     :help (concat (plist-get persona :description) "\nRET: "
-                   (if live "show it" "start it") "; e: edit it")
-     :commands (if live
-                   (overlook-service--agent-commands buffer)
-                 (list (list :name "start" :label "Start" :run start))))))
-
 (defun overlook-service--personas-section ()
   "The Personas section."
-  (when-let* ((rows (append (mapcar #'overlook-service--persona-row
-                                    (alist-get 'personas overlook-service--view))
-                            (mapcar #'overlook-service--local-row
-                                    (overlook-service--local-personas)))))
+  (when-let* ((rows (mapcar #'overlook-service--persona-row
+                            (alist-get 'personas overlook-service--view))))
     (overlook-section-row "Personas" rows)))
+
+(defun overlook-service--persona-names ()
+  "Names of the personas."
+  (mapcar (lambda (persona) (alist-get 'name persona))
+          (alist-get 'personas overlook-service--view)))
 
 (defun overlook-service-edit-persona (name)
   "Open persona NAME's persona.md; on the dashboard, the persona at point."
   (interactive
-   (let ((names (append (mapcar (lambda (persona) (alist-get 'name persona))
-                                (alist-get 'personas overlook-service--view))
-                        (overlook-service--local-personas)))
+   (let ((names (overlook-service--persona-names))
          (here (pcase (and (derived-mode-p 'overlook-mode) (overlook-item-at-point))
                  (`(persona . ,name) name)
                  (`(agent . ,buffer)
@@ -601,10 +597,7 @@ CALLBACK, if any, is called with its id."
      (list (or here (completing-read "Edit persona: " names nil t)))))
   (let ((persona (seq-find (lambda (persona) (equal (alist-get 'name persona) name))
                            (alist-get 'personas overlook-service--view))))
-    (find-file (expand-file-name "persona.md"
-                                 (if persona
-                                     (alist-get 'folder persona)
-                                   (plist-get (overlook-courier-persona name) :folder))))))
+    (find-file (expand-file-name "persona.md" (alist-get 'folder persona)))))
 
 (defun overlook-service-data (key)
   "Semantic data of persona KEY, for `overlook-data-functions'."
@@ -642,19 +635,20 @@ CALLBACK, if any, is called with its id."
      (agent-shell-mode-hook overlook-service--name-canvas -50)))
   (if overlook-service-mode
       (progn
-        (when (bound-and-true-p overlook-agent-courier-mode) (overlook-agent-courier-mode -1))
         (overlook-session-host-mode 1)
         (advice-add 'overlook-agent-kill :before #'overlook-service--end)
         (advice-add 'agent-shell-restart :around #'overlook-service--restart)
         (setq overlook-session-host-command-function #'overlook-service--command
-              overlook-session-host-rejoin-function #'overlook-service--rejoin)
+              overlook-session-host-rejoin-function #'overlook-service--rejoin
+              overlook-agent-shell-config-function #'overlook-service--config)
         (dolist (buffer (overlook-agent-buffers))
           (with-current-buffer buffer (overlook-service--watch-kill)))
         (overlook-service--connect))
     (advice-remove 'overlook-agent-kill #'overlook-service--end)
     (advice-remove 'agent-shell-restart #'overlook-service--restart)
     (setq overlook-session-host-command-function nil
-          overlook-session-host-rejoin-function #'overlook-session-host--resume-left)
+          overlook-session-host-rejoin-function #'overlook-session-host--resume-left
+          overlook-agent-shell-config-function nil)
     (overlook-service--disconnect))
   (overlook-refresh))
 
