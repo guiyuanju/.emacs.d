@@ -1,12 +1,17 @@
-name: test
+name: overlook
 
 on:
   push:
+    paths: ['site-lisp/overlook/**', '.github/workflows/overlook.yml']
   pull_request:
+    paths: ['site-lisp/overlook/**', '.github/workflows/overlook.yml']
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site-lisp/overlook
     strategy:
       fail-fast: false
       matrix:

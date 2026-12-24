@@ -4,8 +4,7 @@ A dashboard over everything you are working on in Emacs: each
 project (a [tabspaces](https://codeberg.org/mclear-tools/tabspaces) tab),
 the changed Git repos under its root, and the AI agents working in it through
 [agent-shell](https://github.com/xenodium/agent-shell).  It tells you
-which agents need you, what each is doing, and what it changed, and lets
-you answer them from a phone too.
+which agents need you, what each is doing, and what it changed.
 
 ```
 Usage
@@ -47,26 +46,15 @@ you see at a glance where you are needed.
 
 ## Install
 
-Requires Emacs 30.1 or later.  overlook is not on MELPA yet; install it
-from GitHub.  It pulls in magit-section, tabspaces and agent-shell; the phone page
-needs Go to build its daemon.  agent-shell
-needs the ACP adapters of the agents you use; see its README.
-
-With `package-vc` (Emacs 30):
+Requires Emacs 30.1 or later, magit-section, tabspaces and agent-shell.
+agent-shell needs the ACP adapters of the agents you use; see its README.
+overlook is part of this Emacs configuration, not a package of its own:
+put this folder, `site-lisp/overlook/`, on the `load-path`.
 
 ```elisp
 (use-package overlook
-  :vc (:url "https://github.com/guiyuanju/overlook")
-  :bind ("C-c o" . overlook))
-```
-
-With [elpaca](https://github.com/progfolio/elpaca), naming the files
-besides Elisp that overlook needs:
-
-```elisp
-(use-package overlook
-  :ensure (:host github :repo "guiyuanju/overlook"
-           :files (:defaults "bin" "skills"))
+  :ensure nil
+  :load-path "site-lisp/overlook"
   :bind ("C-c o" . overlook))
 ```
 
@@ -156,7 +144,7 @@ returning updates it. New projects append and closed projects disappear.
   several, it shows by the one off `overlook-repo-trunk-branches`, else
   a worktree by its folder and the main checkout by the commonest
   branch and how many more, as `feature/x +1`.  A repo under it names
-  its branch only where it differs, on the phone page too.  A worktree shows its
+  its branch only where it differs.  A worktree shows its
   commits ahead of (`↑N`) and behind (`↓N`) the main checkout's branch, or
   `merged`, and is dimmed when merged with nothing in it.
 - A project with no rows is left out, unless it is current or
@@ -478,7 +466,7 @@ Emacs is its frontend.  On the dashboard:
 
 Everything on the dashboard comes from hooks, and modules return data,
 not text: rows made by `overlook-row`.  Every view, the dashboard buffer
-and the phone page alike, draws the same rows.
+alike, draws the same rows.
 
 ```elisp
 (overlook-row

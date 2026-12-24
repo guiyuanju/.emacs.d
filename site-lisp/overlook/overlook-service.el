@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 guiyuanju
 
 ;; Author: guiyuanju <guiyuanjune@outlook.com>
-;; URL: https://github.com/guiyuanju/overlook
+;; URL: https://github.com/guiyuanju/.emacs.d
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; This file is not part of GNU Emacs.
