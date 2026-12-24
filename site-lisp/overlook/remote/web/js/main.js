@@ -2,11 +2,12 @@
 import { loadToken, hasToken, PROTOCOL } from "js/api.js";
 import { state } from "js/state.js";
 import { Stream } from "js/stream.js";
+import { streamQuery } from "js/model.js";
 import { $, viewState, closeModals } from "js/ui.js";
 import { installRouter, currentRoute, navigate } from "js/router.js";
 import { installShell, connected, connectionFailure, clearProblem, setEmacs, onRetry, onReturnDashboard, onRestartEmacs } from "js/shell.js";
 import { restartEmacs } from "js/emacs.js";
-import { showDashboard, leaveDashboard, dashboardEvent, saveDashboardScroll, closePanel } from "js/dashboard.js";
+import { showDashboard, leaveDashboard, dashboardEvent, saveDashboardScroll, installDashboard } from "js/dashboard.js";
 import { showConversation, leaveConversation, conversationEvent, installConversation, markSeen, flushRead } from "js/conversation.js";
 import { installCompose, setComposeTarget, saveCompose } from "js/compose.js";
 
@@ -22,11 +23,22 @@ const stream = new Stream({
     }
     if (name === "status") { setEmacs(data.emacs, data.process); return; }
     connected();
-    if (state.route.conversation) conversationEvent(name, data);
-    else dashboardEvent(name, data);
+    if (name === "dashboard") dashboardEvent(data);
+    else conversationEvent(name, data);
   },
   onError: (error) => connectionFailure(error),
 });
+
+// What the views may do with the stream. Every page follows the dashboard, a conversation page its conversation
+// too, so its Back button can say who else is waiting and the list is current on return.
+const live = {
+  subscribe() {
+    const held = state.conversations.get(state.route.conversation);
+    stream.open(streamQuery({ dashboard: state.dashboard.known,
+      ...(held && { conversation: held.id, after: held.seq, known: held.known, epoch: held.epoch }) }));
+  },
+  close: () => stream.close(),
+};
 
 function leave() {
   saveDashboardScroll();
@@ -41,32 +53,32 @@ function show() {
   state.route = currentRoute();
   clearProblem();
   const id = state.route.conversation;
+  const home = !id && !state.route.node;
+  $("app").className = home ? "home" : id ? "talk" : "group";
   $("dash").hidden = !!id;
   $("detail").hidden = !id;
+  $("tabs").hidden = !home;
+  $("back").hidden = home;
   $("latest").hidden = true;
-  $("back").hidden = !id && !state.route.node;
-  document.querySelector(".remote-page").classList.toggle("home", !id && !state.route.node);
   $("session-menu").hidden = true;
-  $("context").hidden = true;
-  $("persona-profile").hidden = true;
-  closePanel(false);
+  $("meters").hidden = true;
   closeModals();
   setComposeTarget(id);
   if (!hasToken()) {
     (id ? $("d-feed") : $("dashboard-content")).replaceChildren(viewState("Open your personal link",
       "In Emacs, run M-x overlook-remote-url and open the generated link on this device."));
-    $("compose").hidden = true;
-    $("heading").textContent = "Overlook";
+    $("compose").hidden = $("tabs").hidden = true;
     connectionFailure({ status: 401 });
     return;
   }
-  if (id) showConversation(id, stream);
-  else showDashboard(stream);
+  if (id) showConversation(id);
+  else showDashboard();
 }
 
 installShell();
+installDashboard(live);
 installCompose();
-installConversation();
+installConversation(live);
 installRouter({ render: show, beforeLeave: leave });
 onRetry(() => { if (stream.query !== null) { clearProblem(); stream.retry(); } else show(); });
 onReturnDashboard(() => navigate({}, { back: true }));

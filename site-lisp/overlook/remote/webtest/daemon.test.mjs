@@ -72,18 +72,18 @@ test("page served by the daemon: dashboard, conversation, writes and live stream
   const index = await fetch(base + "/overlook/");
   assert.match(index.headers.get("content-security-policy"), /script-src 'self' 'sha256-/);
   await page.goto(base + "/overlook/#" + TOKEN);
-  await page.locator("#dashboard-content .conversation-row").first().waitFor();
-  assert.deepEqual(await page.locator("#tabs .remote-tab-label").allTextContents(), ["Agents", "Projects", "Personas", "Inbox", "Usage"]);
-  await page.locator("#tabs .remote-tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
+  await page.locator("#dashboard-content .agent-row").first().waitFor();
+  assert.deepEqual(await page.locator("#tabs .tab-label").allTextContents(), ["Agents", "Projects", "Usage"]);
+  await page.locator("#tabs .tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
   await page.locator("#dashboard-content").getByText("overlook", { exact: true }).click();
-  await page.getByRole("heading", { name: "Conversations", exact: true }).waitFor();
-  await page.locator(".conversation-row .remote-row").first().click();
+  await page.getByRole("heading", { name: "Agents", exact: true }).waitFor();
+  await page.locator(".agent-row .row-main").first().click();
   await page.waitForURL((url) => url.searchParams.get("agent") === ALPHA);
   await page.locator("#d-feed .markdown").first().waitFor();
   await page.waitForFunction(() => document.querySelectorAll("#d-feed img[src^='blob:']").length >= 1);
   await page.locator(".question-form").getByText("One file").click();
   await page.locator(".question-form").getByRole("button", { name: "Submit", exact: true }).click();
-  await page.locator(".question-form .inline-feedback").getByText("Response sent. Waiting for the agent…").waitFor();
+  await page.locator(".question-form .inline-feedback").getByText("Sent. Waiting for the agent…").waitFor();
   await page.locator("#text").fill("From the daemon test");
   await page.locator("#send").click();
   await page.waitForFunction(() => document.getElementById("text").value === "");
@@ -91,7 +91,7 @@ test("page served by the daemon: dashboard, conversation, writes and live stream
   daemon.kill("SIGUSR1");
   await page.locator("#d-feed").getByText("and the test passes. 🎉", { exact: false }).waitFor({ timeout: 15000 });
   await page.locator("#back").click();
-  await page.locator("#dashboard-content").getByText("Tasks", { exact: true }).waitFor();
+  await page.locator("#dashboard-content").getByText("To do", { exact: true }).waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -131,7 +131,8 @@ test("daemon restart: the page resumes its stream with its cursors, without a re
   await startDaemon(["-fake-resume"]);
   await page.waitForFunction((n) => window.streams.length > n && window.streams.at(-1).text.includes("event: hello"), streamsBefore, { timeout: 15000 });
   const resumed = await page.evaluate(() => window.streams.at(-1).url);
-  assert.match(resumed, /conversation=[^&]+&after=\d+&known=\w+&epoch=/, "the page resumed with its cursors");
+  const cursors = new URL(resumed, base).searchParams;
+  for (const name of ["conversation", "after", "known", "epoch", "dashboard"]) assert.ok(cursors.get(name), `the page resumed with its ${name} cursor`);
   daemon.kill("SIGUSR1");
   await page.waitForFunction(([selector, n]) => [...document.querySelectorAll(selector)].filter((e) => e.textContent.includes("and the test passes. 🎉")).length > n,
     ["#d-feed .markdown", before], { timeout: 15000 });

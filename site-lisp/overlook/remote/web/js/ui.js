@@ -1,107 +1,203 @@
-// DOM primitives and Framework7 wrappers shared by every view.
-import { app } from "js/vendor.js";
+// DOM primitives shared by every view: elements, keyed lists, sheets, dialogs, toasts and the image viewer.
 import { confirmStyle } from "js/model.js";
 import { imageUrl } from "js/api.js";
 
 export const $ = (id) => document.getElementById(id);
 
-export function htmlText(text) {
-  return String(text).replace(/[&<>"']/g, (character) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
-}
-
-const plainButtons = /(?:^| )(?:button|link|more|unqueue|remote-row|task-check|attention-shortcut|navigation-info|dashboard-show-more|code-copy)(?: |$)/;
-
-// An element; buttons get Framework7's tonal style unless they are plain controls.
-export function el(tag, className, text) {
+export function el(tag, className, ...children) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (tag === "button") {
-    node.type = "button";
-    if (!plainButtons.test(className || "")) {
-      node.classList.add("button", className === "primary" ? "button-fill" : "button-tonal");
-      if (className === "danger") node.classList.add("color-red");
-    }
-  }
-  if (text) node.textContent = text;
+  if (tag === "button") node.type = "button";
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== "" && child !== false));
   return node;
 }
 
-// An SVG element from trusted markup in this source.
-export function svg(markup) {
+export function button(label, className, onclick) {
+  const node = el("button", className, label);
+  node.onclick = onclick;
+  return node;
+}
+
+const shapes = {
+  agents: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5Z"/>',
+  projects: '<path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h3.2l2.3 2.5H18A2.5 2.5 0 0 1 20.5 9.5V17a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17Z"/>',
+  usage: '<path d="M4 17.5a8.5 8.5 0 1 1 16 0M12 14.5l3.5-4.5"/>',
+  chevron: '<path d="m9.5 6 6 6-6 6"/>',
+  close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
+  check: '<path d="m5.5 12.5 4.5 4.5 8.5-10"/>',
+  circle: '<circle cx="12" cy="12" r="8.5"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  cross: '<path d="m7.5 7.5 9 9m0-9-9 9"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+};
+
+// A line icon from the set above.
+export function glyph(name) {
   const template = document.createElement("template");
-  template.innerHTML = markup.trim();
+  template.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shapes[name]}</svg>`;
   return template.content.firstChild;
 }
 
-let currentToast = null;
-export function toast(message) {
-  const previous = currentToast;
-  currentToast = null;
-  if (previous && !previous.destroyed) previous.close();
-  const notification = app.toast.create({ text: htmlText(message), closeTimeout: 4000, destroyOnClose: true,
-    on: { closed(instance) { if (currentToast === instance) currentToast = null; } } });
-  currentToast = notification;
-  notification.open();
-}
+export const spinner = () => {
+  const node = el("span", "spinner");
+  node.setAttribute("aria-hidden", "true");
+  return node;
+};
 
-export function confirmAction(message, { title = "Confirm action", label, danger } = {}) {
-  const style = confirmStyle(message, label, danger);
-  return new Promise((resolve) => {
-    const previous = document.activeElement;
-    app.dialog.create({ title: htmlText(title), text: htmlText(message), destroyOnClose: true,
-      on: { closed: () => { resolve(false); if (previous?.isConnected) previous.focus({ preventScroll: true }); } },
-      buttons: [{ text: "Cancel", onClick: () => resolve(false) },
-        { text: htmlText(style.label), bold: true, color: style.danger ? "red" : undefined, onClick: () => resolve(true) }] }).open();
+const keyed = new WeakMap();
+
+// Makes parent's children match entries {key, sig, make, update}: an element stays while its sig does,
+// so taps, focus, scrolling and animations survive live updates. update(element) runs every time.
+export function patch(parent, entries) {
+  const held = keyed.get(parent) || new Map();
+  const next = new Map();
+  const nodes = entries.map((entry) => {
+    const previous = held.get(entry.key);
+    const same = previous && previous.sig === entry.sig;
+    const node = same ? previous.node : entry.make();
+    if (previous && !same && previous.node.contains(document.activeElement)) {
+      queueMicrotask(() => node.isConnected && (node.matches("button") ? node : node.querySelector("button"))?.focus({ preventScroll: true }));
+    }
+    entry.update?.(node);
+    next.set(entry.key, { sig: entry.sig, node });
+    return node;
   });
+  const kept = new Set(nodes);
+  for (const child of [...parent.childNodes]) if (!kept.has(child)) child.remove();
+  let cursor = parent.firstChild;
+  for (const node of nodes) {
+    if (node === cursor) cursor = cursor.nextSibling;
+    else parent.insertBefore(node, cursor);
+  }
+  keyed.set(parent, next);
 }
 
-// An action sheet: buttons are {text, color, onClick}; text is plain.
-export function actionSheet(buttons, title) {
-  const groups = [];
-  if (title) groups.push([{ text: htmlText(title), label: true }]);
-  groups.push(buttons.map((button) => ({ ...button, text: htmlText(button.text) })));
-  groups.push([{ text: "Cancel", color: "gray" }]);
-  app.actions.create({ buttons: groups, destroyOnClose: true }).open();
+let currentToast = null;
+export function toast(message, { error = false } = {}) {
+  currentToast?.remove();
+  const node = el("div", "toast" + (error ? " error" : ""), message);
+  node.setAttribute("role", error ? "alert" : "status");
+  // The top layer keeps it above an open sheet.
+  node.popover = "manual";
+  document.body.append(node);
+  node.showPopover?.();
+  currentToast = node;
+  setTimeout(() => { if (currentToast === node) currentToast = null; node.remove(); }, error ? 6000 : 2600);
+}
+
+const modals = new Set();
+
+function openModal(className, label, content, onClose) {
+  const dialog = el("dialog", className, content);
+  dialog.setAttribute("aria-label", label);
+  const focused = document.activeElement;
+  const modal = {
+    el: dialog,
+    get open() { return modals.has(modal); },
+    close({ instant = false } = {}) {
+      if (!modals.delete(modal)) return;
+      onClose?.();
+      const finish = () => {
+        dialog.close();
+        dialog.remove();
+        if (focused?.isConnected && !focused.matches("textarea, input")) focused.focus({ preventScroll: true });
+      };
+      if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) { finish(); return; }
+      dialog.classList.add("closing");
+      setTimeout(finish, 180);
+    },
+  };
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); modal.close(); });
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) modal.close(); });
+  modals.add(modal);
+  document.body.append(dialog);
+  dialog.showModal();
+  return modal;
 }
 
 export function closeModals() {
-  app.actions.close();
-  app.dialog.close();
-  closePhotos();
+  for (const modal of [...modals]) modal.close({ instant: true });
+}
+
+// A bottom sheet; returns {el, body, open, close(), title(text)}. Dragging its header down closes it.
+export function openSheet(title, { onClose, className = "" } = {}) {
+  const heading = el("h2", "", title);
+  const closer = el("button", "sheet-close", glyph("close"));
+  closer.setAttribute("aria-label", "Close sheet");
+  const head = el("header", "sheet-head", heading, closer);
+  const body = el("div", "sheet-body");
+  const panel = el("div", "sheet-panel", head, body);
+  // Focus the panel, not the first button or field: focusing a field would raise the keyboard.
+  panel.tabIndex = -1;
+  panel.autofocus = true;
+  const modal = openModal("sheet " + className, title, panel, onClose);
+  closer.onclick = () => modal.close();
+  let start = null;
+  head.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("button")) return;
+    start = { y: event.clientY, at: event.timeStamp };
+    head.setPointerCapture(event.pointerId);
+    panel.style.transition = "none";
+  });
+  head.addEventListener("pointermove", (event) => {
+    if (start) panel.style.transform = `translateY(${Math.max(0, event.clientY - start.y)}px)`;
+  });
+  const release = (event) => {
+    if (!start) return;
+    const moved = event.clientY - start.y, speed = moved / Math.max(1, event.timeStamp - start.at);
+    start = null;
+    panel.style.transition = "";
+    if (event.type === "pointerup" && (moved > 120 || (moved > 24 && speed > 0.5))) modal.close();
+    else panel.style.transform = "";
+  };
+  head.addEventListener("pointerup", release);
+  head.addEventListener("pointercancel", release);
+  return Object.assign(modal, { body, title(text) { heading.textContent = text; modal.el.setAttribute("aria-label", text); } });
+}
+
+export function menuItem({ text, value, danger, checked, disabled }, onclick) {
+  const item = el("button", "menu-item" + (danger ? " danger" : ""), el("span", "menu-text", text),
+    value ? el("span", "menu-value", value) : null, checked ? glyph("check") : null);
+  if (checked !== undefined) item.setAttribute("aria-pressed", String(!!checked));
+  item.disabled = !!disabled;
+  item.onclick = onclick;
+  return item;
+}
+
+// A sheet of choices {text, value, danger, checked, onClick}; footer is an optional element below them.
+export function menu(title, items, footer) {
+  const sheet = openSheet(title, { className: "menu" });
+  sheet.body.append(el("div", "menu-list", ...items.map((item) => menuItem(item, () => { sheet.close(); item.onClick(); }))));
+  if (footer) sheet.body.append(footer);
+  return sheet;
+}
+
+export function confirmAction(message, { title = "Are you sure?", label, danger } = {}) {
+  const style = confirmStyle(message, label, danger);
+  return new Promise((resolve) => {
+    let answer = false;
+    const accept = button(style.label, style.danger ? "solid danger" : "solid", () => { answer = true; modal.close(); });
+    const cancel = button("Cancel", "soft", () => modal.close());
+    const panel = el("div", "alert-panel", el("h2", "", title), el("p", "", message), el("div", "alert-buttons", cancel, accept));
+    const modal = openModal("alert", title, panel, () => resolve(answer));
+    modal.el.setAttribute("role", "alertdialog");
+  });
 }
 
 export function viewState(title, message, loading = false) {
-  const box = el("div", "view-state" + (loading ? " loading" : ""));
-  if (loading) {
-    const spinner = el("span", "preloader");
-    spinner.setAttribute("aria-hidden", "true");
-    box.append(spinner);
-  }
-  box.append(el("h2", "", title));
-  if (message) box.append(el("p", "", message));
-  return box;
+  return el("div", "view-state" + (loading ? " loading" : ""), loading ? spinner() : null, el("h2", "", title), message ? el("p", "", message) : null);
 }
 
-export function preloader() {
-  const node = el("span", "preloader");
-  app.preloader.init(node);
-  return node;
-}
-
-// Shows error beside control (inside its commands, choices or row), else beside fallback.
-export function actionFailure(error, control, fallback) {
-  const target = control?.closest?.(".commands, .choices, .remote-item") || fallback;
-  if (!target) { toast(error.message); return null; }
-  let feedback = target.querySelector(":scope > .operation-error");
-  if (!feedback) {
-    feedback = el("p", "operation-error");
-    feedback.setAttribute("role", "status");
-    feedback.setAttribute("aria-live", "polite");
-    target.append(feedback);
-  }
-  feedback.textContent = error.message || "The action could not be completed. Try again.";
-  return feedback;
+// Shows error in the sheet that holds control, else as a toast.
+export function actionFailure(error, control) {
+  const message = error.message || "That did not work. Try again.";
+  const body = control?.closest?.(".sheet-body");
+  if (!body?.isConnected) { toast(message, { error: true }); return; }
+  body.querySelector(":scope > .inline-error")?.remove();
+  const node = el("p", "inline-error", message);
+  node.setAttribute("role", "alert");
+  body.prepend(node);
 }
 
 export function copyText(text) {
@@ -140,10 +236,10 @@ export const iconPaths = {
   deepseek: '<g fill="none" stroke="#4d6bfe" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c2-5 8-6 13-2l5-3-1 6c-1 6-11 9-16 3l-2-1m6-6 3-4 1 4"/><path d="M8 13h.01M4 19c4 2 9 2 13 0"/></g>',
 };
 
-// A provider mark, or its name when there is none.
+// A provider mark, or its first letter when there is none.
 export function icon(name, title = name) {
   const path = iconPaths[String(name).toLowerCase()];
-  if (!path) return el("span", "icon-text", name);
+  if (!path) return el("span", "icon-text", Array.from(String(name || "?"))[0].toUpperCase());
   const image = el("img", "icon");
   image.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' + path + "</svg>");
   image.alt = name;
@@ -158,13 +254,6 @@ export function personaAvatar(name) {
   avatar.style.setProperty("--avatar-hue", hue);
   avatar.setAttribute("aria-hidden", "true");
   return avatar;
-}
-
-export function personaProfile(name, description) {
-  const profile = el("div", "persona-profile");
-  profile.append(personaAvatar(name), el("h2", "", name));
-  if (description) profile.append(el("p", "", description));
-  return profile;
 }
 
 // Touch and hold, right click, or the context menu key (Shift+F10) on row call show.
@@ -193,32 +282,28 @@ export function pressMenu(row, show) {
   row.setAttribute("aria-description", "Touch and hold or press Shift+F10 for actions");
 }
 
-let photoBrowser = null;
-export const photosOpen = () => photoBrowser !== null;
-
-export function closePhotos() {
-  photoBrowser?.close();
-}
-
-// Opens the viewer on img, browsing every loaded image of its strip.
-function showPhotos(img) {
+// Shows the images of img's strip full screen, swiping between them; pinch zooms the page.
+function showImages(img) {
   const images = [...(img.closest(".images")?.querySelectorAll("img") || [img])].filter((image) => image.src);
-  photoBrowser?.close();
-  photoBrowser = app.photoBrowser.create({
-    photos: images.map((image) => image.src), initialSlide: Math.max(0, images.indexOf(img)),
-    type: "standalone", theme: app.darkMode ? "dark" : "light",
-    on: { closed(browser) {
-      if (photoBrowser === browser) photoBrowser = null;
-      setTimeout(() => { browser.modal?.destroy(); browser.destroy(); }, 0);
-    } },
-  });
-  photoBrowser.open();
+  const strip = el("div", "viewer-strip", ...images.map((image) => {
+    const copy = el("img");
+    copy.src = image.src;
+    copy.alt = image.alt;
+    return el("div", "viewer-image", copy);
+  }));
+  const closer = el("button", "viewer-close", glyph("close"));
+  closer.setAttribute("aria-label", "Close image");
+  const modal = openModal("viewer", "Image", strip);
+  modal.el.append(closer);
+  closer.onclick = () => modal.close();
+  strip.addEventListener("click", (event) => { if (event.target.tagName !== "IMG") modal.close(); });
+  strip.scrollLeft = strip.clientWidth * Math.max(0, images.indexOf(img));
 }
 
 export function zoomable(img) {
   img.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (img.src) showPhotos(img);
+    if (img.src) showImages(img);
   });
   return img;
 }
@@ -229,26 +314,25 @@ export function imageStrip(ids) {
   for (const id of ids) {
     const img = zoomable(el("img"));
     img.alt = "Image";
-    const retry = el("button", "button button-small", "Retry image");
+    const retry = button("Retry image", "soft small", () => load());
     const load = async () => {
       try { img.src = await imageUrl(id); retry.remove(); }
       catch (_) { if (!retry.isConnected) strip.append(retry); }
     };
-    retry.onclick = load;
     load();
     strip.append(img);
   }
   return strip;
 }
 
-export function messageTime(node, createdAt) {
-  if (!createdAt) return;
-  const date = new Date(createdAt);
-  if (!Number.isFinite(date.getTime())) return;
+// A <time> for createdAt, or null: the time today, with the date before that.
+export function messageTime(createdAt) {
+  const date = new Date(createdAt || NaN);
+  if (!Number.isFinite(date.getTime())) return null;
   const today = date.toDateString() === new Date().toDateString();
-  const time = el("time", "message-time", (today ? "" : date.toLocaleDateString([], { month: "short", day: "numeric" }) + " · ")
+  const time = el("time", "message-time", (today ? "" : date.toLocaleDateString([], { month: "short", day: "numeric" }) + ", ")
     + date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
   time.dateTime = createdAt;
   time.title = date.toLocaleString();
-  node.append(time);
+  return time;
 }

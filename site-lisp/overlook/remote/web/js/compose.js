@@ -1,13 +1,14 @@
 // The composer: per-conversation drafts, sending and queueing, steering, session actions and image uploads.
 import { api } from "js/api.js";
 import { state, draft, emit } from "js/state.js";
-import { $, el, toast, confirmAction, actionFailure, zoomable, preloader } from "js/ui.js";
+import { $, el, button, glyph, toast, confirmAction, zoomable } from "js/ui.js";
 import { navigate, openConversation, currentRoute } from "js/router.js";
 import { slashMatches, slashText, appendDraft, randomKey, actionLabels } from "js/model.js";
 
 let composeId = null;
 let composing = false;
 let sessionPending = false;
+let stopsSince = 0;
 
 const conversationOf = (id) => state.conversations.get(id)?.conversation || null;
 export const sessionBusy = () => sessionPending;
@@ -18,7 +19,7 @@ export function setComposeTarget(id) {
   if (composeId !== id) composing = false;
   composeId = id;
   $("compose").hidden = !id;
-  if (id) syncCompose(true);
+  if (id) syncCompose();
   else $("slash-commands").replaceChildren();
 }
 
@@ -33,9 +34,9 @@ export function focusCompose(id) {
 function resize() {
   if (composing) return;
   const box = $("text");
-  box.style.height = "44px";
-  const height = Math.max(44, box.scrollHeight + 2);
-  const limit = Math.max(44, (window.visualViewport?.height || innerHeight) * 0.4);
+  box.style.height = "auto";
+  const height = box.scrollHeight;
+  const limit = Math.max(48, (window.visualViewport?.height || innerHeight) * 0.4);
   box.style.maxHeight = limit + "px";
   box.style.height = height + "px";
   box.style.overflowY = height > limit ? "auto" : "hidden";
@@ -50,45 +51,41 @@ export function syncCompose() {
   $("previews").replaceChildren(...current.previews.map((preview) => previewCard(preview, current, id)));
   resize();
   const failedUpload = current.previews.some((preview) => preview.uploadError);
-  const blocked = !current.text.trim() || current.pending || current.uploading > 0 || failedUpload;
-  $("send").disabled = blocked;
-  const sendButton = $("send");
-  sendButton.setAttribute("aria-busy", String(current.pending));
-  if (current.pending && !sendButton.querySelector(".preloader")) {
-    sendButton.querySelector("svg").setAttribute("hidden", "");
-    const spinner = preloader();
-    spinner.setAttribute("aria-hidden", "true");
-    sendButton.append(spinner);
-  } else if (!current.pending) {
-    sendButton.querySelector(".preloader")?.remove();
-    sendButton.querySelector("svg").removeAttribute("hidden");
-  }
+  const empty = !current.text.trim();
+  const locked = current.pending || current.uploading > 0;
+  const blocked = empty || locked || failedUpload;
   const conversation = conversationOf(id);
   const busy = conversation?.status === "working";
-  $("send").setAttribute("aria-label", busy ? "Queue message" : "Send message");
+  // While the agent works, an empty composer's button stops it; with text it queues.
+  const stops = canStop() && !locked;
+  const sendButton = $("send");
+  sendButton.disabled = blocked && !stops;
+  if (stops && !sendButton.classList.contains("stops")) stopsSince = Date.now();
+  sendButton.classList.toggle("stops", stops);
+  sendButton.setAttribute("aria-busy", String(current.pending));
+  sendButton.setAttribute("aria-label", stops ? "Stop" : busy ? "Queue message" : "Send message");
+  $("text").placeholder = busy ? "Queue a message" : conversation?.persona ? `Message ${conversation.persona}` : "Message";
   const status = $("compose-status");
   status.replaceChildren();
   if (current.sendError) {
-    status.append(el("span", "error", "Not sent · " + current.sendError));
-    const retry = el("button", "", "Retry send");
+    const retry = button("Retry send", "soft small", () => send());
     retry.disabled = blocked;
-    retry.onclick = () => send();
-    status.append(retry);
-  } else if (current.pending || current.uploading) status.append(el("span", "", current.uploading ? "Uploading attachments…" : "Sending…"));
-  else if (busy) status.append(el("span", "", "Busy · messages will queue"));
-  if (busy && conversation.controls?.steer) {
-    const steer = el("button", "", "Adjust now");
-    steer.disabled = blocked;
-    steer.onclick = () => sessionAction("steer", steer);
-    status.append(steer);
-  }
-  if (busy && conversation.controls?.actions?.includes("stop")) {
-    const stop = el("button", "stop-task", "Stop");
-    stop.disabled = current.pending || current.uploading > 0;
-    stop.onclick = () => sessionAction("stop", stop);
-    status.append(stop);
+    status.append(el("span", "error", "Not sent · " + current.sendError), retry);
+  } else if (current.uploading) status.append(el("span", "", "Uploading…"));
+  else if (busy && !empty) {
+    status.append(el("span", "", "Sends when this turn ends"));
+    if (conversation.controls?.steer) {
+      const steer = button("Adjust now", "soft small", () => sessionAction("steer", steer));
+      steer.disabled = blocked;
+      status.append(steer);
+    }
   }
   renderSlashCommands();
+}
+
+function canStop() {
+  const conversation = conversationOf(composeId);
+  return conversation?.status === "working" && !draft(composeId).text.trim() && !!conversation.controls?.actions?.includes("stop");
 }
 
 export function renderSlashCommands() {
@@ -98,10 +95,10 @@ export function renderSlashCommands() {
   for (const skill of [false, true]) {
     const group = commands.filter((command) => command.name.replace(/^\//, "").startsWith("$") === skill);
     if (!group.length) continue;
-    rows.push(el("div", "command-group", skill ? "Skills" : "Commands"));
+    if (skill) rows.push(el("div", "command-group", "Skills"));
     for (const command of group) {
       const bare = command.name.replace(/^\//, "");
-      const item = el("button", "link slash-command");
+      const item = el("button", "slash-command");
       item.append(el("span", "command-name", skill ? bare.slice(1) : "/" + bare));
       if (command.description) {
         item.append(el("span", "command-description", command.description));
@@ -175,10 +172,10 @@ export async function send() {
   }
 }
 
-const confirmLabels = { stop: "Stop task", reload: "Reload session", restart: "New conversation", fork: "Fork conversation", steer: "Adjust now", close: "Close agent" };
+const confirmLabels = { stop: "Stop", reload: "Reload session", restart: "New conversation", fork: "Fork conversation", steer: "Adjust now", close: "Close agent" };
 
 // Runs a session action through its confirmations; value is a setting's chosen value.
-export async function sessionAction(action, button, value = "") {
+export async function sessionAction(action, control, value = "") {
   if (sessionPending || !composeId) return;
   const generation = state.generation;
   saveCompose();
@@ -192,7 +189,7 @@ export async function sessionAction(action, button, value = "") {
   sessionPending = true;
   current.pending = true;
   syncCompose();
-  button.disabled = true;
+  control.disabled = true;
   try {
     const body = { action };
     if (text) body.text = text;
@@ -202,7 +199,7 @@ export async function sessionAction(action, button, value = "") {
       result = await api.action(id, body, key);
       if (generation !== state.generation) return;
       if (result?.outcome !== "confirm") break;
-      if (!await confirmAction(result.question, { title: "Session action", label: confirmLabels[action] || "Continue",
+      if (!await confirmAction(result.question, { title: actionLabels[action] || "Are you sure?", label: confirmLabels[action] || "Continue",
         danger: ["stop", "restart", "close"].includes(action) })) return;
       if (generation !== state.generation) return;
       body.confirmations = result.confirmations;
@@ -212,9 +209,9 @@ export async function sessionAction(action, button, value = "") {
     if (action === "steer") {
       if (composeId === id) saveCompose();
       acknowledge(id, current, revision, text);
-      toast("Steer sent");
-    } else if (action === "stop") toast("Stop requested");
-    else if (setting) toast(`${setting.label} change requested`);
+      toast("Sent to the running turn");
+    } else if (action === "stop") toast("Stopping…");
+    else if (setting) toast(`Changing ${setting.label.toLowerCase()}…`);
     else if (result?.closed) {
       if (currentRoute().conversation === id) navigate({ ...currentRoute(), conversation: null }, { back: true, replace: true });
       toast("Agent closed");
@@ -222,11 +219,11 @@ export async function sessionAction(action, button, value = "") {
       openConversation(result.conversation);
     } else toast((actionLabels[action] || action) + ": done");
   } catch (error) {
-    actionFailure(error, button, $("compose"));
+    toast(error.message, { error: true });
   } finally {
     sessionPending = false;
     current.pending = false;
-    if (button.isConnected) button.disabled = false;
+    if (control.isConnected) control.disabled = false;
     if (composeId === id) syncCompose();
   }
 }
@@ -246,19 +243,14 @@ async function prepare(file) {
 }
 
 function previewCard(preview, current, id) {
-  const card = el("div", "attachment");
   const img = zoomable(el("img"));
   img.src = preview.src;
   img.alt = preview.file?.name || "Attachment";
-  const info = el("div", "attachment-info", preview.file?.name || "Image");
-  info.append(el("span", preview.uploadError ? "error" : "", preview.uploadError || (preview.uploading ? "Uploading…" : "Attached")));
-  card.append(img, info);
-  if (preview.uploadError) {
-    const retry = el("button", "", "Retry");
-    retry.onclick = () => upload(preview, current, id);
-    card.append(retry);
-  }
-  const remove = el("button", "", "Remove");
+  const card = el("div", "attachment" + (preview.uploadError ? " failed" : preview.uploading ? " uploading" : ""), img);
+  const state = el("span", preview.uploadError ? "error" : "sr-only", preview.uploadError || (preview.uploading ? "Uploading…" : "Attached"));
+  card.append(state);
+  if (preview.uploadError) card.append(button("Retry", "soft small", () => upload(preview, current, id)));
+  const remove = el("button", "remove", glyph("close"));
   remove.setAttribute("aria-label", "Remove " + (preview.file?.name || "image"));
   remove.onclick = () => {
     if (composeId === id) saveCompose();
@@ -354,7 +346,11 @@ export function installCompose() {
     [...event.target.files].forEach(attach);
     event.target.value = "";
   };
-  $("send").onclick = () => send();
+  $("send").onclick = () => {
+    if (!canStop()) send();
+    // A second tap on Send must not land on the Stop that replaced it.
+    else if (Date.now() - stopsSince > 700) sessionAction("stop", $("send"));
+  };
 }
 
 // Test hook.

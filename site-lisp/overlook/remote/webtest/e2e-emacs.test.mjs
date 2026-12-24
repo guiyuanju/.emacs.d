@@ -38,7 +38,7 @@ after(async () => {
 });
 
 const log = () => env.el("(e2e-take-log)");
-const settled = () => page.waitForFunction(() => !document.querySelector(".page-snapshot"));
+const settled = () => page.waitForFunction(() => !document.documentElement.dataset.nav);
 const feed = () => page.locator("#d-feed");
 const openConversation = async (id) => {
   await page.goto(`${env.base}/overlook/?agent=${id}#${env.token}`);
@@ -49,24 +49,24 @@ const lisp = (value) => JSON.stringify(value);
 
 test("dashboard, and a change in Emacs reaches it", async () => {
   await page.goto(`${env.base}/overlook/#${env.token}`);
-  await page.locator("#tabs .remote-tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
+  await page.locator("#tabs .tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
   await page.locator("#dashboard-content").getByText("shop", { exact: true }).click();
   await settled();
-  await page.getByRole("heading", { name: "Conversations", exact: true }).waitFor();
-  assert.deepEqual(await page.locator(".conversation-row .row-title").allInnerTexts(), ["Work on alpha", "Work on beta"]);
+  await page.getByRole("heading", { name: "Agents", exact: true }).waitFor();
+  assert.deepEqual(await page.locator(".agent-row .row-title").allInnerTexts(), ["Work on alpha", "Work on beta"]);
   await env.el('(progn (e2e-make-agent "gamma") t)');
-  await page.locator(".conversation-row").getByText("Work on gamma", { exact: true }).waitFor();
+  await page.locator(".agent-row").getByText("Work on gamma", { exact: true }).waitFor();
   await env.el('(progn (kill-buffer (e2e-agent "gamma")) t)');
-  await page.locator(".conversation-row").getByText("Work on gamma", { exact: true }).waitFor({ state: "detached" });
+  await page.locator(".agent-row").getByText("Work on gamma", { exact: true }).waitFor({ state: "detached" });
 });
 
 test("streaming reply, unread count and read position", async () => {
   await env.el(`(progn (e2e-event "alpha" 'prompt :text "Say hello") (e2e-report "alpha" 'working) t)`);
   await env.el(`(e2e-stream "alpha" ${lisp("Hello from the **real** Emacs, streamed in small chunks. ".repeat(4))} 7 0.02)`);
   await env.el(`(progn (run-at-time 1 nil (lambda () (e2e-event "alpha" 'end) (e2e-report "alpha" 'finished))) t)`);
-  await page.locator(".conversation-row").filter({ hasText: "Work on alpha" }).locator(".unread-badge").waitFor();
+  await page.locator(".agent-row").filter({ hasText: "Work on alpha" }).locator(".unread").waitFor();
   await until(async () => (await env.el(`(symbol-name (buffer-local-value 'overlook-agent-status (e2e-agent "alpha")))`)) === "done", { what: "alpha done" });
-  await page.locator(".conversation-row .remote-row").filter({ hasText: "Work on alpha" }).click();
+  await page.locator(".agent-row .row-main").filter({ hasText: "Work on alpha" }).click();
   await page.waitForURL((url) => url.searchParams.get("agent") === alpha);
   await feed().locator("strong").getByText("real").first().waitFor();
   await until(async () => (await feed().innerText()).includes("streamed in small chunks. Hello from the"), { what: "the whole reply" });
@@ -84,7 +84,7 @@ test("streaming reply, unread count and read position", async () => {
   await feed().locator("pre.diff .add").getByText("three").waitFor();
   await page.locator("#back").click();
   await settled();
-  assert.equal(await page.locator(".conversation-row").filter({ hasText: "Work on alpha" }).locator(".unread-badge").count(), 0);
+  assert.equal(await page.locator(".agent-row").filter({ hasText: "Work on alpha" }).locator(".unread").count(), 0);
 });
 
 test("send, and queue while busy until the agent is ready", async () => {
@@ -96,8 +96,9 @@ test("send, and queue while busy until the agent is ready", async () => {
   await feed().getByText("Right away 你好 🎉").waitFor();
   assert.deepEqual((await log()).filter((e) => e.op === "submit").map((e) => e.text), ["Right away 你好 🎉"]);
   await env.el(`(e2e-set "alpha" :ready nil :status 'working)`);
-  await page.locator("#compose-status").getByText("Busy · messages will queue").waitFor();
+  await page.locator("#d-live .working").waitFor();
   await page.locator("#text").fill("Later please");
+  await page.locator("#compose-status").getByText("Sends when this turn ends").waitFor();
   await page.locator("#send").click();
   await page.waitForFunction(() => document.getElementById("text").value === "");
   assert.equal(await page.locator(".toast").count(), 0);
@@ -115,7 +116,7 @@ test("send, and queue while busy until the agent is ready", async () => {
 
 test("permission choice and question form", async () => {
   await env.el(`(e2e-set "alpha" :status 'waiting :choices '(("allow" "Allow once") ("deny" "Reject")))`);
-  const choices = page.locator(".permission-card:not(.question-form) .choices");
+  const choices = page.locator(".card:not(.question-form) .choices");
   await choices.getByRole("button", { name: "Allow once", exact: true }).click();
   await choices.waitFor({ state: "detached" });
   assert.deepEqual((await log()).map((e) => [e.op, e.key]), [["choose", "allow"]]);
@@ -127,7 +128,7 @@ test("permission choice and question form", async () => {
   await card.getByText("Split by concern").click();
   await card.getByRole("textbox", { name: "Anything else?" }).fill("keep it small");
   await card.getByRole("button", { name: "Submit", exact: true }).click();
-  await card.locator(".inline-feedback").getByText("Response sent. Waiting for the agent…").waitFor();
+  await card.locator(".inline-feedback").getByText("Sent. Waiting for the agent…").waitFor();
   const [answer] = await log();
   assert.equal(answer.op, "answer");
   assert.equal(answer.form, "q-1");
@@ -138,20 +139,20 @@ test("permission choice and question form", async () => {
 
 test("session action asks each confirmation Emacs raises", async () => {
   await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
-  await page.locator(".actions-modal.modal-in .actions-button").filter({ hasText: "New conversation" }).click();
-  const dialog = page.locator(".dialog.modal-in");
+  await page.locator(".menu-item").filter({ hasText: "New conversation" }).click();
+  const dialog = page.locator(".alert:not(.closing)");
   await dialog.getByText("Start a fresh conversation? Unsent prompts may be lost.").waitFor();
-  await dialog.locator(".dialog-button").last().click();
-  await page.locator(".dialog.modal-in").getByText("Agent is busy. Restart anyway?").waitFor();
+  await dialog.locator("button").last().click();
+  await page.locator(".alert:not(.closing)").getByText("Agent is busy. Restart anyway?").waitFor();
   assert.deepEqual(await log(), [], "nothing runs before the last confirmation");
-  await page.locator(".dialog.modal-in .dialog-button").last().click();
+  await page.locator(".alert:not(.closing) button").last().click();
   await page.locator(".toast").getByText("New conversation: done").waitFor();
   assert.deepEqual((await log()).map((e) => [e.op, e.action]), [["action", "restart"]]);
 });
 
 test("upload an image into the prompt", async () => {
   await page.locator("#files").setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: PNG });
-  await page.locator(".attachment").getByText("Attached", { exact: true }).waitFor();
+  await page.locator(".attachment").getByText("Attached", { exact: true }).waitFor({ state: "attached" });
   assert.match(await page.locator("#text").inputValue(), /@phone-\d{8}-\d{6}-\d{3}\.png/);
   const [attach] = await log();
   assert.deepEqual([attach.op, attach.bytes], ["attach", PNG.length]);
@@ -161,6 +162,9 @@ test("upload an image into the prompt", async () => {
 
 test("history pages in older items", async () => {
   await env.el('(e2e-history "beta" 40)');
+  // The bridge sends over several event loop turns; a snapshot taken meanwhile would have no older pages.
+  const headers = { Authorization: `Bearer ${env.token}`, "Overlook-Protocol": "3" };
+  await until(async () => JSON.stringify(await (await fetch(`${env.base}/overlook/api/conversations/${beta}`, { headers })).json()).includes("Answer 40:"), { what: "the whole history" });
   await openConversation(beta);
   const more = page.getByRole("button", { name: "Load earlier messages", exact: true });
   await more.waitFor();
@@ -175,21 +179,21 @@ test("history pages in older items", async () => {
 test("node command with confirmation, and one that opens a conversation", async () => {
   await env.el('(progn (e2e-make-agent "doomed") t)');
   await page.goto(`${env.base}/overlook/#${env.token}`);
-  await page.locator("#tabs .remote-tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
+  await page.locator("#tabs .tab").filter({ has: page.getByText("Projects", { exact: true }) }).click();
   await page.locator("#dashboard-content").getByText("shop", { exact: true }).click();
   await settled();
-  const row = page.locator(".conversation-row").filter({ hasText: "Work on doomed" });
-  await row.getByRole("button", { name: /^Actions for/ }).click();
-  await page.locator(".actions-button").filter({ hasText: "Kill" }).click();
-  await page.locator(".dialog.modal-in").getByText(/Kill agent doomed@shop/).waitFor();
-  await page.locator(".dialog.modal-in .dialog-button").last().click();
+  const row = page.locator(".agent-row").filter({ hasText: "Work on doomed" });
+  await row.locator("button").first().dispatchEvent("contextmenu");
+  await page.locator(".menu-item").filter({ hasText: "Kill" }).click();
+  await page.locator(".alert:not(.closing)").getByText(/Kill agent doomed@shop/).waitFor();
+  await page.locator(".alert:not(.closing) button").last().click();
   await row.waitFor({ state: "detached" });
   assert.equal(await env.el('(buffer-live-p (e2e-agent "doomed"))'), null);
 
   await page.getByRole("button", { name: "New conversation in shop", exact: true }).click();
-  await page.locator(".remote-sheet textarea").fill("Write the README");
-  await page.locator(".remote-sheet select").selectOption("codex");
-  await page.locator(".remote-sheet").getByRole("button", { name: "New agent", exact: true }).click();
+  await page.locator(".sheet textarea").fill("Write the README");
+  await page.locator(".sheet").getByRole("radio", { name: "codex", exact: true }).click();
+  await page.locator(".sheet").getByRole("button", { name: "New agent", exact: true }).click();
   await page.waitForURL((url) => url.searchParams.has("agent"));
   await page.locator("#heading .navigation-title").getByText(/Work on agent/).waitFor();
   assert.match(await page.locator("#text").inputValue(), /Write the README/);

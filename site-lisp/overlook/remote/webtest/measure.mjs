@@ -64,18 +64,16 @@ async function measure(kind) {
       await text(page, "shop");
       await wait(QUIET);
     });
-    await page.locator("#dashboard-content").getByText("shop", { exact: true }).click();
     await text(page, "Work on beta");
-    await wait(QUIET);
     await step("Dashboard change (agent starts working)", async () => {
-      const row = page.locator(".conversation-row").filter({ hasText: "Work on beta" });
-      const before = await row.innerText();
+      const row = page.locator(".agent-row").filter({ hasText: "Work on beta" });
+      const before = await row.innerHTML();
       await env.el(`(e2e-set "beta" :status 'working)`);
-      await until(async () => (await row.innerText()) !== before, { what: "the row to change" });
+      await until(async () => (await row.innerHTML()) !== before, { what: "the row to change" });
       await wait(QUIET);
     });
     await step("Open a conversation with 50 items", async () => {
-      await page.locator(".conversation-row .remote-row").filter({ hasText: "Work on alpha" }).click();
+      await page.locator(".agent-row .row-main").filter({ hasText: "Work on alpha" }).click();
       await text(page, "Answer 25:");
       await wait(QUIET);
     });

@@ -23,9 +23,7 @@ to server; "req" counts requests the page made, "conn" new TCP connections.
   uncached on every launch. The daemon serves brotli and content-hashed
   immutable URLs: a warm launch is the revalidated `index.html`, the dashboard
   snapshot and the stream; the other requests are answered from the browser
-  cache. Of the cold 278.8 KB, 171 KB is `vendor/framework7.js` (the full bundle, brotli); a
-  custom build with only the dialog, actions, sheet, toast, preloader and
-  photo-browser components is the remaining large saving, paid once per device.
+  cache.
 - **Streaming.** Before integration the new page sent a read position per
   update (54 `PUT …/read`, each resending the conversation state): 21.5 KB ↓ and
   42.8 KB ↑. Read positions now go at most every 2 s (see `page.md`); the 8
@@ -36,6 +34,21 @@ to server; "req" counts requests the page made, "conn" new TCP connections.
   wire, shown as 0.0.
 - Over TLS with HTTP/2 the per-request header cost drops further (HPACK); not
   measured here.
+
+### Without Framework7
+
+The page was rewritten without a UI framework on 2026-12-24. The same script,
+daemon only; `node webtest/sizes.mjs` counts the files themselves: 1321.6 →
+194.3 KB raw, 272.4 → 52.5 KB brotli.
+
+| Scenario | ↓ KB | ↑ KB | req/conn |
+|---|--:|--:|--:|
+| Cold page load | 90.1 | 12.4 | 23/6 |
+| Warm launch (Home Screen reopen) | 1.8 | 1.9 | 23/0 |
+| Open a conversation with 50 items | 2.4 | 2.2 | 3/0 |
+| Stream a 5 KB reply in 20-character chunks | 5.7 | 6.2 | 8/0 |
+| A dashboard change (an agent starts working) | 0.4 | 0.0 | 0/0 |
+| Idle minute in a conversation | 0.0 | 0.0 | 0/0 |
 
 ## The bridge's cost in Emacs
 

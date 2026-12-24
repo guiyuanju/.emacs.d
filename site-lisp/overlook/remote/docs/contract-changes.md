@@ -30,8 +30,7 @@ page's Node test server (`remote/webtest/server.mjs`) mirrors it.
   data:; connect-src 'self'; manifest-src 'self'; object-src 'none';
   base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
   `blob:` is for authenticated images and upload previews (fetched with the
-  token, shown as object URLs), `data:` for provider icons and Framework7's
-  embedded font and SVG backgrounds. The page sets styles only through CSSOM,
+  token, shown as object URLs), `data:` for provider icons. The page sets styles only through CSSOM,
   never `style` attributes or inline `<style>`.
 - **Served files.** The page ships `remote.webmanifest`, `icon.svg`,
   `icon-180.png`, `icon-192.png`, `icon-512.png` at the root of `web/` for the

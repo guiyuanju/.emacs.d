@@ -15,7 +15,7 @@ export async function restartEmacs() {
   try {
     await api.restartEmacs();
   } catch (error) {
-    toast(error.message || "Could not restart Emacs");
+    toast(error.message || "Could not restart Emacs", { error: true });
   } finally {
     pending = false;
   }
