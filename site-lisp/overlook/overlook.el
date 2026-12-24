@@ -7,7 +7,7 @@
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "30.1") (magit-section "4.0") (tabspaces "1.10") (agent-shell "0.87.3"))
 ;; Keywords: tools, convenience
-;; URL: https://github.com/guiyuanju/overlook
+;; URL: https://github.com/guiyuanju/.emacs.d
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;; This file is not part of GNU Emacs.
