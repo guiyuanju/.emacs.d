@@ -465,8 +465,8 @@ Emacs is its frontend.  On the dashboard:
 ## Extending
 
 Everything on the dashboard comes from hooks, and modules return data,
-not text: rows made by `overlook-row`.  Every view, the dashboard buffer
-alike, draws the same rows.
+not text: rows made by `overlook-row`.  Every view, such as the dashboard
+buffer, draws the same rows.
 
 ```elisp
 (overlook-row
