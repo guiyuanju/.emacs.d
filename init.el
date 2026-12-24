@@ -1577,8 +1577,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :config
   ;; overlook 要在第一个 shell 启动前接管，才能给 agent 进程加上环境变量。
   (require 'overlook)
-  ;; 声明 elicitation 能力后 Claude 才会拿到 AskUserQuestion 工具；实验功能，只有内部变量可开。
-  (setq agent-shell-elicitation--experimental-feature-enabled t)
   ;; Antigravity 等二进制 ACP agent 由 overlook-agent-update 装在 var/acp/ 下。
   (overlook-agent-update-acp-use))
 
@@ -1592,11 +1590,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 盖过 evil-collection 从 comint 继承的 normal 态 RET（newline）。
   (evil-define-key* 'normal agent-shell-mode-map
     (kbd "RET") #'iuiw-agent-shell-ret
-    [return] #'iuiw-agent-shell-ret)
-  ;; claude-agent-acp 只给 JetBrains AIR 标出每题的 Other 输入框，补上标记，
-  ;; Other 才作为该题的一个选项显示。
-  (advice-add 'agent-shell-elicitation--link-custom-answers :filter-args
-              #'iuiw-agent-shell--mark-other-fields))
+    [return] #'iuiw-agent-shell-ret))
 
 ;; `evil-respect-visual-line-mode' 把 j/k 换成 visual-line 版，evil-collection 没给它们
 ;; 接上 image-mode 的滚动，放大后的图就上下动不了。
