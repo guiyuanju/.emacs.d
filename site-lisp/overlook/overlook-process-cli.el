@@ -36,6 +36,7 @@
 (require 'json)
 (require 'overlook-process)
 
+(declare-function overlook-service-buffer "overlook-service")
 (declare-function overlook-courier-agent "overlook-courier")
 (declare-function overlook-courier-agent-buffer "overlook-courier")
 (declare-function overlook-agent-project "overlook-agent-core")
@@ -80,6 +81,10 @@ argument after \"--\" is positional, however it starts."
 (defun overlook-process-cli--project (from directory)
   "The project of agent FROM, else that of an agent in DIRECTORY, or nil."
   (or (when-let* ((from)
+                  ((fboundp 'overlook-service-buffer))
+                  (buffer (overlook-service-buffer from)))
+        (overlook-agent-project buffer))
+      (when-let* ((from)
                   ((fboundp 'overlook-courier-agent))
                   (agent (overlook-courier-agent from))
                   (buffer (overlook-courier-agent-buffer agent))

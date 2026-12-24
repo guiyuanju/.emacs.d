@@ -1564,6 +1564,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (agent-shell-busy-indicator-frames nil)
   (agent-shell-session-strategy 'prompt)
   (agent-shell-session-restore-verbosity 'full)
+  ;; 模型、effort 等在装了 overlookd 的 Mac 上以 ~/.config/overlookd/config.json 为准，这里的只在没装时用。
   (agent-shell-anthropic-default-model-id "claude-opus-5-6")
   ;; 不用 claude-agent-acp 自带的 claude，它常落后于 Homebrew 的版本，不认识新模型。
   (agent-shell-anthropic-claude-environment
@@ -1693,7 +1694,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 每天排一次空闲 30 秒后的检查。
   (run-with-timer 0 (* 24 60 60) #'run-with-idle-timer 30 nil #'overlook-agent-update-check))
 
-;; overlook 内置的 agent 信箱，agent 经 bin/courier 调用。
+;; 没装 overlookd 时的 agent 信箱，agent 经 bin/courier 调用；gptel 人设（jp）始终用它。
 (use-package overlook-courier
   :ensure nil
   :load-path "site-lisp/overlook"
@@ -1784,6 +1785,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (overlook-section-order '(iuiw-daily-section-elfeed-digest
                             iuiw-daily-section-work-report
                             overlook-usage--section
+                            overlook-service--personas-section
                             overlook-agent-courier--personas-section
                             iuiw-goal--section
                             overlook--projects-section
@@ -1809,7 +1811,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (require 'overlook-repo)
   (require 'overlook-agent-shell)
   (require 'overlook-usage)
-  (require 'overlook-agent-courier)
+  (require 'overlook-service)
   (require 'overlook-agent-resume)
   (require 'overlook-agent-worktree)
   (require 'overlook-agent-diff)
@@ -1826,7 +1828,13 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (setq overlook-agent-diff-display-action (iuiw-layout-action 'bound))
   (overlook-agent-diff-mode 1)
   (overlook-usage-mode 1)
-  (overlook-agent-courier-mode 1)
+  ;; 装了 overlookd 就由它开 agent、传消息、认项目；没装的 Mac 仍由 Emacs 自己做。
+  (if (overlook-service-installed-p)
+      (progn
+        (require 'overlook-courier-persona)
+        (overlook-service-mode 1))
+    (require 'overlook-agent-courier)
+    (overlook-agent-courier-mode 1))
   ;; 项目里的编译和 ghostel 终端也列在看板上。
   (require 'overlook-process-ghostel)
   (overlook-process-mode 1)
