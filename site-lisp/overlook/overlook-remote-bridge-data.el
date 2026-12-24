@@ -1,4 +1,4 @@
-;;; overlook-remote-bridge-data.el --- Bridge payloads for overlook-remoted -*- lexical-binding: t; -*-
+;;; overlook-remote-bridge-data.el --- Bridge payloads for overlook-sessiond -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 guiyuanju
 
@@ -24,7 +24,7 @@
 ;;; Commentary:
 
 ;; Turns dashboard rows, agent buffers and agent events into the plists
-;; of the bridge protocol (remote/docs/bridge-protocol.md).  Pure data:
+;; of the bridge protocol (docs/bridge-protocol.md of the daemon).  Pure data:
 ;; no connection, timers or hashing.
 
 ;;; Code:
