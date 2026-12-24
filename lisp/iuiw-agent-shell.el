@@ -216,31 +216,6 @@ comint `newline' on read-only text."
       (call-interactively #'agent-shell-ui-toggle-fragment))
      (t (call-interactively #'evil-ret)))))
 
-(defun iuiw-agent-shell--mark-other-fields (args)
-  "Mark the unmarked \"Other\" field of each question in ARGS as its free-text answer.
-ARGS holds the field list `agent-shell-elicitation--link-custom-answers'
-is called with.  claude-agent-acp sends AskUserQuestion's free-text box
-of `question_N' as the text field `question_N_custom', but marks it as
-belonging to that question only for JetBrains AIR.  Unmarked, agent-shell
-draws it as a separate \"Other: (empty)\" field after the options instead
-of as one more option of the question."
-  (let* ((fields (car args))
-         (selects (seq-keep (lambda (field)
-                              (when (memq (map-elt field :type) '(single-select multi-select))
-                                (map-elt field :key)))
-                            fields)))
-    (list (mapcar (lambda (field)
-                    (let ((key (map-elt field :key)))
-                      (if-let* (((eq (map-elt field :type) 'string))
-                                ((not (map-elt field :custom-answer-for)))
-                                ((string-suffix-p "_custom" key))
-                                (select (string-remove-suffix "_custom" key))
-                                ((member select selects)))
-                          (cons (cons :custom-answer-for select)
-                                (assq-delete-all :custom-answer-for (copy-alist field)))
-                        field)))
-                  fields))))
-
 (defun iuiw-agent-shell-dot-subdir (subdir)
   "Return SUBDIR of this project's agent-shell data, kept out of the repository.
 The data directory is named after the project's base name and a hash of
