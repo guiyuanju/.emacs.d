@@ -9,6 +9,26 @@
 (require 'overlook-agent-courier)
 (require 'overlook-agent-worktree)
 
+(ert-deftest overlook-fit-skips-hidden-text ()
+  (cl-letf (((symbol-function 'overlook-char-width) (lambda () 8))
+            ((symbol-function 'overlook-pixel-width)
+             (lambda (_) (ert-fail "Measured a hidden segment"))))
+    (dolist (pixels '(-8 0 4 31))
+      (should-not (overlook-fit "hidden" pixels)))))
+
+(ert-deftest overlook-fit-shrinks-budget-when-width-stalls ()
+  (let (limits)
+    (cl-letf (((symbol-function 'overlook-char-width) (lambda () 8))
+              ((symbol-function 'overlook-pixel-width)
+               (lambda (s) (if (equal s "x") 8 (* 10 (length s)))))
+              ((symbol-function 'truncate-string-to-width)
+               (lambda (_ limit &rest _args)
+                 (when (memq limit limits) (ert-fail "Repeated column limit"))
+                 (push limit limits)
+                 (if (> limit 2) "abc…" "a…"))))
+      (should (equal (overlook-fit "abcdef" 32) "a…"))
+      (should (equal limits '(2 3 4))))))
+
 (defvar overlook-test--projects nil
   "Alist of project name to its buffers, for the fake backend.")
 
