@@ -3,70 +3,13 @@
 (require 'ert)
 (require 'overlook-agent-shell)
 
-(ert-deftest overlook-agent-shell-remote-stop-uses-native-interrupt ()
-  (with-temp-buffer
-    (let (interrupted)
-      (cl-letf (((symbol-function 'agent-shell-interrupt)
-                 (lambda (force) (setq interrupted force))))
-        (should (eq (current-buffer) (overlook-agent-shell--remote-action "stop" "")))
-        (should interrupted)))))
-
 (ert-deftest overlook-agent-shell-remote-controls-follow-capabilities ()
   (with-temp-buffer
-    (setq-local agent-shell--state
-                '((:available-commands . [((name . "compact") (description . "Compact context"))])
-                  (:supports-steering . t) (:supports-session-fork . t)))
-    (let ((controls (overlook-agent-shell--controls)))
-      (should (plist-get controls :steer))
-      (should (member "fork" (plist-get controls :actions)))
-      (should (member "stop" (plist-get controls :actions)))
-      (should (equal (plist-get (car (plist-get controls :slash)) :name) "compact")))
+    (setq-local agent-shell--state '((:supports-session-fork . t)))
+    (should (equal (overlook-agent-shell--controls) '(:actions ("reload" "restart" "fork"))))
     (setq-local agent-shell--state nil)
-    (let ((controls (overlook-agent-shell--controls)))
-      (should-not (plist-get controls :steer))
-      (should-not (member "fork" (plist-get controls :actions))))))
-
-;; Configuration options as `agent-shell' normalizes them for a Claude session.
-(defconst overlook-agent-shell-test--config-options
-  '(((:id . "model") (:category . "model") (:type . "select") (:current-value . "opus")
-     (:options ((:value . "opus") (:name . "Opus")) ((:value . "sonnet") (:name . "Sonnet"))))
-    ((:id . "effort") (:category . "thought_level") (:type . "select") (:current-value . "medium")
-     (:options ((:value . "medium") (:name . "Medium")) ((:value . "high") (:name . "High"))))
-    ((:id . "fast") (:category . "model_config") (:type . "select") (:current-value . "off")
-     (:options ((:value . "on") (:name . "On")) ((:value . "off") (:name . "Off"))))))
-
-(ert-deftest overlook-agent-shell-remote-settings-set-model-and-effort ()
-  (with-temp-buffer
-    (setq-local agent-shell--state
-                `((:config-options . ,(copy-tree overlook-agent-shell-test--config-options))))
-    (let (sets changed)
-      (cl-letf (((symbol-function 'agent-shell-initialized-p) #'always)
-                ((symbol-function 'overlook-agent-changed) (lambda () (setq changed t)))
-                ((symbol-function 'agent-shell-set-config-option-value)
-                 (lambda (&rest args)
-                   (push (list (plist-get args :id) (plist-get args :value)) sets)
-                   (funcall (plist-get args :on-success) nil))))
-        (let ((controls (overlook-agent-shell--controls)))
-          (should (equal (mapcar (lambda (setting) (plist-get setting :id))
-                                 (plist-get controls :settings))
-                         '("model" "effort")))
-          (should (equal (car (plist-get controls :settings))
-                         '(:id "model" :label "Model" :value "opus"
-                           :choices ((:value "opus" :name "Opus") (:value "sonnet" :name "Sonnet")))))
-          (should (member "effort" (plist-get controls :actions))))
-        (should (eq (overlook-agent-shell--remote-action "effort" "high") (current-buffer)))
-        (should (equal sets '(("effort" "high"))))
-        (should changed)
-        (should-error (overlook-agent-shell--remote-action "model" "unknown") :type 'user-error)
-        (should-error (overlook-agent-shell--remote-action "fast" "on") :type 'user-error)))))
-
-(ert-deftest overlook-agent-shell-remote-settings-wait-for-the-session ()
-  (with-temp-buffer
-    (setq-local agent-shell--state
-                `((:config-options . ,(copy-tree overlook-agent-shell-test--config-options))))
-    (cl-letf (((symbol-function 'agent-shell-initialized-p) #'ignore))
-      (should-not (plist-get (overlook-agent-shell--controls) :settings))
-      (should-not (member "model" (plist-get (overlook-agent-shell--controls) :actions))))))
+    (should (equal (overlook-agent-shell--controls) '(:actions ("reload" "restart"))))
+    (should-error (overlook-agent-shell--remote-action "stop" "") :type 'user-error)))
 
 (ert-deftest overlook-agent-shell-remote-fork-returns-the-new-shell ()
   (let ((original (generate-new-buffer "original-shell")) child)
@@ -528,7 +471,7 @@ each environment gathered says how many were gathered so far."
         (overlook-agent-choose buffer "2")
         (should (equal sent '("b")))))))
 
-(ert-deftest overlook-agent-shell-answers-a-whole-form ()
+(ert-deftest overlook-agent-shell-leaves-a-longer-form-to-the-shell ()
   (overlook-agent-shell-test-with-shell 'claude-code
     (overlook-agent-shell--track)
     (let* ((overlook-agent-notify nil)
@@ -541,56 +484,12 @@ each environment gathered says how many were gathered so far."
                       (:description . "Which places?")
                       (:options ((:value . "a") (:title . "A")) ((:value . "b") (:title . "B"))))
                      ((:key . "question_1_custom") (:type . string) (:title . "Other"))))
-           (elicitation `((:status . pending) (:fields . ,fields)))
-           (values nil) (declined nil))
+           (elicitation `((:status . pending) (:fields . ,fields))))
       (cl-letf (((symbol-function 'agent-shell-elicitation--get)
-                 (lambda (_state id) (when (equal id 4) elicitation)))
-                ((symbol-function 'agent-shell-elicitation--set-values)
-                 (lambda (_state _id pairs) (setq values pairs)))
-                ((symbol-function 'agent-shell-elicitation--submit)
-                 (cl-function
-                  (lambda (&key id &allow-other-keys)
-                    (overlook-agent-shell--on-event
-                     `((:event . elicitation-response) (:data (:request-id . ,id)))))))
-                ((symbol-function 'agent-shell-elicitation--respond)
-                 (cl-function
-                  (lambda (&key id action &allow-other-keys)
-                    (setq declined action)
-                    (overlook-agent-shell--on-event
-                     `((:event . elicitation-response) (:data (:request-id . ,id))))))))
+                 (lambda (_state id) (when (equal id 4) elicitation))))
         (overlook-agent-shell--on-event
          '((:event . elicitation-request) (:data (:request-id . 4) (:message . "Two questions"))))
-        ;; Two questions take the form, not keys.
-        (should-not (overlook-agent-choices buffer))
-        (let ((form (overlook-agent-form buffer)))
-          (should (equal (plist-get form :id) "4"))
-          (should (eq (plist-get form :answerable) t))
-          (should (equal (mapcar (lambda (field) (list (plist-get field :key) (plist-get field :type)
-                                                        (plist-get field :other)))
-                                 (plist-get form :fields))
-                         '(("question_0" "single" "question_0_custom")
-                           ("question_1" "multi" "question_1_custom"))))
-          (should (equal (plist-get (car (plist-get (car (plist-get form :fields)) :options))
-                                    :description)
-                         "small")))
-        (should-error (overlook-agent-answer buffer "3" "accept" nil) :type 'user-error)
-        (should-error (overlook-agent-answer buffer "4" "accept" '((question_0 . "nope")))
-                      :type 'user-error)
-        (overlook-agent-answer buffer "4" "accept"
-                               '((question_0 . "app") (question_0_custom . "note")
-                                 (question_1 . ["a" "b"]) (question_1_custom . "")))
-        (should (equal values '(("question_0" . "app") ("question_0_custom" . "note")
-                                ("question_1" "a" "b") ("question_1_custom"))))
-        (should-not (overlook-agent-form buffer))
-        (overlook-agent-shell--on-event
-         '((:event . elicitation-request) (:data (:request-id . 4) (:message . "Again"))))
-        (overlook-agent-answer buffer "4" "decline" nil)
-        (should (eq declined 'decline))
-        ;; A field type the page cannot render leaves the form to the shell.
-        (setf (alist-get :fields elicitation) '(((:key . "x") (:type . unsupported))))
-        (overlook-agent-shell--on-event
-         '((:event . elicitation-request) (:data (:request-id . 4) (:message . "Odd"))))
-        (should (eq (plist-get (overlook-agent-form buffer) :answerable) :false))))))
+        (should-not (overlook-agent-choices buffer))))))
 
 (ert-deftest overlook-agent-shell-sets-effort-last ()
   (let* ((config `((:identifier . claude-code)

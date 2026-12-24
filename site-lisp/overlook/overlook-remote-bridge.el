@@ -26,10 +26,10 @@
 ;; Connects Emacs to overlook-sessiond, the daemon serving the dashboard
 ;; and agents to a phone, over a unix socket (NDJSON JSON-RPC 2.0, see
 ;; docs/bridge-protocol.md of the daemon).  Emacs publishes the dashboard
-;; tree, each conversation's state and raw agent events, and runs the
-;; commands the daemon forwards.  The daemon handles the agents it runs
-;; itself; prompts, the queue, answers and attachments come here only for
-;; those Emacs runs, such as over TRAMP.  Turn it on with
+;; tree and what it knows of each agent, such as its project, and runs the
+;; row commands and session actions the daemon forwards.  Talking to an
+;; agent is between the daemon and the agents it runs itself; one Emacs
+;; runs, such as over TRAMP, is only a row there.  Turn it on with
 ;; `overlook-remote-bridge-mode'.
 
 ;;; Code:
@@ -52,11 +52,6 @@
 (defcustom overlook-remote-bridge-retry-delays '(0.5 . 30)
   "First and longest wait, in seconds, before connecting again."
   :type '(cons number number)
-  :group 'overlook)
-
-(defcustom overlook-remote-bridge-buffer-limits (cons 2000 (* 16 1024 1024))
-  "Most events, and their bytes, kept while the daemon is unreachable."
-  :type '(cons natnum natnum)
   :group 'overlook)
 
 (defcustom overlook-remote-bridge-dashboard-interval 0.5
@@ -121,13 +116,13 @@ several turns of the event loop.")
   "Number of handshakes started in this process, for their ids.")
 
 (defvar overlook-remote-bridge--hello nil
-  "Id of the pending handshake and the lost count it reported, as (ID . LOST).")
+  "Id of the pending handshake, or nil.")
 
 (defvar overlook-remote-bridge--hello-timer nil
   "Timer giving up on the pending handshake, or nil.")
 
 (defvar overlook-remote-bridge--outbox nil
-  "Output not yet written, oldest first, each (TEXT . EVENT-P).")
+  "Output not yet written, a list of strings, oldest first.")
 
 (defvar overlook-remote-bridge--outbox-timer nil
   "Timer writing more of `overlook-remote-bridge--outbox', or nil.")
@@ -138,15 +133,6 @@ several turns of the event loop.")
 (defvar overlook-remote-bridge--max-bytes (* 64 1024 1024)
   "Longest line the daemon accepts.")
 
-(defvar overlook-remote-bridge--events nil
-  "Agent events not yet sent, newest first.")
-
-(defvar overlook-remote-bridge--event-totals (cons 0 0)
-  "Count and approximate bytes of `overlook-remote-bridge--events'.")
-
-(defvar overlook-remote-bridge--lost 0
-  "Events dropped since the last handshake.")
-
 (defvar overlook-remote-bridge--flush-timer nil
   "Timer sending gathered changes, and when it fires, as (TIMER . TIME), or nil.")
 
@@ -154,7 +140,7 @@ several turns of the event loop.")
   "When the dashboard changed after it was last serialized, or nil.")
 
 (defvar overlook-remote-bridge--dirty nil
-  "Agent buffers whose state may have changed, or t for all.")
+  "Non-nil when the state of some agent may have changed.")
 
 (defvar overlook-remote-bridge--sent-dashboard nil
   "JSON of the sections last sent.")
@@ -170,22 +156,6 @@ several turns of the event loop.")
 
 (defvar overlook-remote-bridge--gathering nil
   "Non-nil while the bridge itself gathers the model.")
-
-(defvar overlook-remote-bridge--queue-timer nil
-  "Timer delivering queued prompts while some wait, or nil.")
-
-(defvar overlook-remote-bridge--queue-count 0
-  "Number of prompts queued in this process, for their ids.")
-
-(defvar-local overlook-remote-bridge--queue nil
-  "Remote prompts waiting for this agent, each (:id ID :text TEXT), oldest first.")
-
-(put 'overlook-remote-bridge--queue 'permanent-local t)
-
-(defvar-local overlook-remote-bridge--queue-error nil
-  "Why delivering this agent's queue failed; delivery waits for a retry.")
-
-(put 'overlook-remote-bridge--queue-error 'permanent-local t)
 
 (defvar overlook-remote-bridge-mode)
 
@@ -239,12 +209,11 @@ several turns of the event loop.")
           (budget overlook-remote-bridge--chunk))
       (while (and overlook-remote-bridge--outbox (> budget 0)
                   (process-live-p overlook-remote-bridge--process))
-        (let* ((entry (car overlook-remote-bridge--outbox))
-               (text (car entry))
+        (let* ((text (car overlook-remote-bridge--outbox))
                (piece (if (<= (length text) budget) text (substring text 0 budget))))
           (if (eq piece text)
               (pop overlook-remote-bridge--outbox)
-            (setcar entry (substring text budget)))
+            (setcar overlook-remote-bridge--outbox (substring text budget)))
           (setq budget (- budget (length piece)))
           (condition-case nil
               (process-send-string overlook-remote-bridge--process piece)
@@ -255,37 +224,31 @@ several turns of the event loop.")
               (run-at-time 0 nil #'overlook-remote-bridge--drain))))))
 
 (defun overlook-remote-bridge--clear-outbox ()
-  "Forget the output not written, counting the events in it as lost."
+  "Forget the output not written."
   (when (timerp overlook-remote-bridge--outbox-timer)
     (cancel-timer overlook-remote-bridge--outbox-timer))
-  (setq overlook-remote-bridge--lost
-        (+ overlook-remote-bridge--lost (seq-count #'cdr overlook-remote-bridge--outbox))
-        overlook-remote-bridge--outbox nil
+  (setq overlook-remote-bridge--outbox nil
         overlook-remote-bridge--outbox-timer nil))
 
-(defun overlook-remote-bridge--write-line (line &optional event)
-  "Send LINE, unibyte JSON, to the daemon; non-nil when it went.
-EVENT non-nil says LINE is an agent event, counted as lost if the
-connection closes before it is written."
+(defun overlook-remote-bridge--write-line (line)
+  "Send LINE, unibyte JSON, to the daemon; non-nil when it went."
   (cond
    ((not (process-live-p overlook-remote-bridge--process)) nil)
    ((> (length line) overlook-remote-bridge--max-bytes)
     (message "overlook-remote-bridge: dropped a message of %d bytes" (length line))
     nil)
    (t (setq overlook-remote-bridge--outbox
-            (nconc overlook-remote-bridge--outbox (list (cons (concat line "\n") event))))
+            (nconc overlook-remote-bridge--outbox (list (concat line "\n"))))
       (overlook-remote-bridge--drain)
       t)))
 
-(defun overlook-remote-bridge--write (message &optional event)
-  "Send MESSAGE, a plist, to the daemon; non-nil when it went.
-EVENT is as for `overlook-remote-bridge--write-line'."
-  (overlook-remote-bridge--write-line (overlook-remote-bridge-json message) event))
+(defun overlook-remote-bridge--write (message)
+  "Send MESSAGE, a plist, to the daemon; non-nil when it went."
+  (overlook-remote-bridge--write-line (overlook-remote-bridge-json message)))
 
 (defun overlook-remote-bridge--notify (method params)
   "Send notification METHOD with PARAMS, a plist; non-nil when it went."
-  (overlook-remote-bridge--write (list :jsonrpc "2.0" :method method :params params)
-                                 (equal method "agent.event")))
+  (overlook-remote-bridge--write (list :jsonrpc "2.0" :method method :params params)))
 
 (defun overlook-remote-bridge--notify-raw (method params)
   "Send notification METHOD whose PARAMS are given as JSON text."
@@ -330,7 +293,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
             (min (cdr overlook-remote-bridge-retry-delays) (* 2 delay))))))
 
 (defun overlook-remote-bridge--disconnected ()
-  "Forget the connection, keeping what is to be sent once it is back."
+  "Forget the connection and what was not sent, as a sync starts the next one."
   (overlook-remote-bridge--clear-outbox)
   (overlook-remote-bridge--cancel-hello)
   (setq overlook-remote-bridge--process nil
@@ -363,7 +326,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
 (defun overlook-remote-bridge--hello-timed-out (id)
   "Give up on handshake ID if the daemon has not answered it yet."
   (setq overlook-remote-bridge--hello-timer nil)
-  (when (equal id (car overlook-remote-bridge--hello))
+  (when (equal id overlook-remote-bridge--hello)
     (message "overlook-remote-bridge: overlook-sessiond did not answer; trying again")
     (overlook-remote-bridge--drop)))
 
@@ -371,7 +334,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
   "Start the handshake."
   (let ((id (format "hello-%d" (setq overlook-remote-bridge--hello-count
                                      (1+ overlook-remote-bridge--hello-count)))))
-    (setq overlook-remote-bridge--hello (cons id overlook-remote-bridge--lost))
+    (setq overlook-remote-bridge--hello id)
     (overlook-remote-bridge--cancel-hello)
     (setq overlook-remote-bridge--hello-timer
           (run-at-time overlook-remote-bridge-hello-timeout nil
@@ -380,21 +343,17 @@ EVENT is as for `overlook-remote-bridge--write-line'."
      (list :jsonrpc "2.0" :id id :method "hello"
            :params (list :protocol overlook-remote-bridge-protocol
                          :epoch overlook-remote-bridge--epoch
-                         :emacs emacs-version :pid (emacs-pid)
-                         :lost overlook-remote-bridge--lost)))))
+                         :emacs emacs-version :pid (emacs-pid))))))
 
 (defun overlook-remote-bridge--welcomed (result)
-  "Finish the handshake the daemon accepted with RESULT: sync, then replay."
-  (let ((lost (cdr overlook-remote-bridge--hello)))
-    (overlook-remote-bridge--cancel-hello)
-    (setq overlook-remote-bridge--hello nil
-          overlook-remote-bridge--retry-delay nil
-          overlook-remote-bridge--lost (max 0 (- overlook-remote-bridge--lost lost)))
-    (when (natnump (alist-get 'maxMessageBytes result))
-      (setq overlook-remote-bridge--max-bytes (alist-get 'maxMessageBytes result)))
-    (overlook-remote-bridge--set-state 'live)
-    (overlook-remote-bridge--sync)
-    (overlook-remote-bridge--flush)))
+  "Finish the handshake the daemon accepted with RESULT."
+  (overlook-remote-bridge--cancel-hello)
+  (setq overlook-remote-bridge--hello nil
+        overlook-remote-bridge--retry-delay nil)
+  (when (natnump (alist-get 'maxMessageBytes result))
+    (setq overlook-remote-bridge--max-bytes (alist-get 'maxMessageBytes result)))
+  (overlook-remote-bridge--set-state 'live)
+  (overlook-remote-bridge--sync))
 
 (defun overlook-remote-bridge--refused (error)
   "Handle the daemon refusing the handshake with ERROR, an alist."
@@ -444,7 +403,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
         (overlook-remote-bridge--notified (alist-get 'method message)
                                           (alist-get 'params message))))
      ((and overlook-remote-bridge--hello
-           (equal (alist-get 'id message) (car overlook-remote-bridge--hello)))
+           (equal (alist-get 'id message) overlook-remote-bridge--hello))
       (if (assq 'error message)
           (overlook-remote-bridge--refused (alist-get 'error message))
         (overlook-remote-bridge--welcomed (alist-get 'result message)))))))
@@ -541,10 +500,7 @@ EVENT is as for `overlook-remote-bridge--write-line'."
   "JSON of agent BUFFER's state, or nil when it cannot be serialized."
   (condition-case err
       (let ((json (overlook-remote-bridge-json
-                   (overlook-remote-bridge-conversation
-                    buffer
-                    (buffer-local-value 'overlook-remote-bridge--queue buffer)
-                    (buffer-local-value 'overlook-remote-bridge--queue-error buffer)))))
+                   (overlook-remote-bridge-conversation buffer))))
         (if (<= (length json) (* 1024 1024))
             json
           (message "overlook-remote-bridge: %s is too large to publish" (buffer-name buffer))
@@ -554,27 +510,15 @@ EVENT is as for `overlook-remote-bridge--write-line'."
 
 (defun overlook-remote-bridge--publish-conversations ()
   "Send the state of each changed conversation."
-  (let ((buffers (if (eq overlook-remote-bridge--dirty t)
-                     (overlook-agent-buffers)
-                   (seq-filter #'overlook-agent-p overlook-remote-bridge--dirty))))
+  (when overlook-remote-bridge--dirty
     (setq overlook-remote-bridge--dirty nil)
-    (dolist (buffer buffers)
+    (dolist (buffer (overlook-agent-buffers))
       (when-let* ((json (overlook-remote-bridge--conversation-json buffer))
                   (id (overlook-data-agent-id buffer))
                   ((not (equal json (cdr (gethash id overlook-remote-bridge--sent)))))
                   ((overlook-remote-bridge--notify-raw
                     "conversation.set" (concat "{\"conversation\":" json "}"))))
         (puthash id (cons buffer json) overlook-remote-bridge--sent)))))
-
-(defun overlook-remote-bridge--publish-events ()
-  "Send the events gathered, oldest first, keeping those a failed write left."
-  (let ((events (reverse overlook-remote-bridge--events)))
-    (while (and events (overlook-remote-bridge--notify "agent.event" (car events)))
-      (pop events))
-    (setq overlook-remote-bridge--events (reverse events)
-          overlook-remote-bridge--event-totals
-          (cons (length events)
-                (apply #'+ (mapcar #'overlook-remote-bridge-event-size events))))))
 
 (defun overlook-remote-bridge--publish-removals ()
   "Tell the daemon of the conversations whose buffers are gone."
@@ -593,7 +537,6 @@ NOW sends a changed dashboard without waiting for its interval or a redraw."
     (setq overlook-remote-bridge--flush-timer nil))
   (when (eq overlook-remote-bridge--state 'live)
     (overlook-remote-bridge--publish-conversations)
-    (overlook-remote-bridge--publish-events)
     (overlook-remote-bridge--publish-removals)
     (overlook-remote-bridge--publish-dashboard
      (and now overlook-remote-bridge--dashboard-dirty t))))
@@ -615,27 +558,6 @@ NOW sends a changed dashboard without waiting for its interval or a redraw."
       (clrhash overlook-remote-bridge--sent)
       (pcase-dolist (`(,id ,buffer ,json) entries)
         (puthash id (cons buffer json) overlook-remote-bridge--sent)))))
-
-(defun overlook-remote-bridge--enqueue (event)
-  "Keep EVENT to send, merged into the one before when allowed."
-  (let* ((totals overlook-remote-bridge--event-totals)
-         (previous (car overlook-remote-bridge--events))
-         (merged (and previous (overlook-remote-bridge-merge previous event))))
-    (if merged
-        (progn (setcar overlook-remote-bridge--events merged)
-               (setcdr totals (+ (cdr totals) (- (overlook-remote-bridge-event-size merged)
-                                                 (overlook-remote-bridge-event-size previous)))))
-      (push event overlook-remote-bridge--events)
-      (setcar totals (1+ (car totals)))
-      (setcdr totals (+ (cdr totals) (overlook-remote-bridge-event-size event))))
-    (while (and overlook-remote-bridge--events
-                (or (> (car totals) (car overlook-remote-bridge-buffer-limits))
-                    (> (cdr totals) (cdr overlook-remote-bridge-buffer-limits))))
-      (let ((oldest (car (last overlook-remote-bridge--events))))
-        (setq overlook-remote-bridge--events (nbutlast overlook-remote-bridge--events)
-              overlook-remote-bridge--lost (1+ overlook-remote-bridge--lost))
-        (setcar totals (1- (car totals)))
-        (setcdr totals (- (cdr totals) (overlook-remote-bridge-event-size oldest)))))))
 
 ;;; Hooks
 
@@ -659,56 +581,13 @@ NOW sends a changed dashboard without waiting for its interval or a redraw."
   (setq overlook-remote-bridge--dirty t)
   (overlook-remote-bridge--schedule))
 
-(defun overlook-remote-bridge--touch (buffer)
-  "Note that agent BUFFER's state may have changed."
-  (unless (or (eq overlook-remote-bridge--dirty t)
-              (memq buffer overlook-remote-bridge--dirty))
-    (push buffer overlook-remote-bridge--dirty))
-  (overlook-remote-bridge--schedule))
-
-(defun overlook-remote-bridge--record (buffer event)
-  "Keep agent BUFFER's EVENT to send."
-  (when (buffer-live-p buffer)
-    (mapc #'overlook-remote-bridge--enqueue (overlook-remote-bridge-events buffer event))
-    (overlook-remote-bridge--touch buffer)))
-
 (defconst overlook-remote-bridge--hooks
   '((overlook-refresh-hook overlook-remote-bridge--refreshed)
     (overlook-after-model-hook overlook-remote-bridge--redrawn)
     (overlook-agent-changed-hook overlook-remote-bridge--agents-changed)
-    (overlook-agent-event-functions overlook-remote-bridge--record)
     (overlook-mode-line-functions overlook-remote-bridge--mode-line)
     (kill-emacs-hook overlook-remote-bridge--bye))
   "Hooks the mode adds, each (HOOK FUNCTION).")
-
-;;; Prompt queue
-
-(defun overlook-remote-bridge--queue-changed (buffer)
-  "Publish agent BUFFER's queue, delivering it while prompts wait."
-  (when (and (buffer-local-value 'overlook-remote-bridge--queue buffer)
-             (not overlook-remote-bridge--queue-timer))
-    (setq overlook-remote-bridge--queue-timer
-          (run-at-time 1 1 #'overlook-remote-bridge--deliver)))
-  (overlook-remote-bridge--touch buffer))
-
-(defun overlook-remote-bridge--deliver ()
-  "Submit to each ready agent the first prompt queued for it."
-  (let ((waiting (seq-filter (lambda (buffer)
-                               (buffer-local-value 'overlook-remote-bridge--queue buffer))
-                             (overlook-agent-buffers))))
-    (dolist (buffer waiting)
-      (when (and (not (buffer-local-value 'overlook-remote-bridge--queue-error buffer))
-                 (overlook-agent-ready-p buffer))
-        (with-current-buffer buffer
-          (condition-case err
-              (progn (overlook-agent-submit buffer (plist-get (car overlook-remote-bridge--queue) :text))
-                     (pop overlook-remote-bridge--queue))
-            (error (setq overlook-remote-bridge--queue-error (error-message-string err)))))
-        (overlook-remote-bridge--touch buffer)))
-    (unless (seq-some (lambda (buffer) (buffer-local-value 'overlook-remote-bridge--queue buffer))
-                      waiting)
-      (cancel-timer overlook-remote-bridge--queue-timer)
-      (setq overlook-remote-bridge--queue-timer nil))))
 
 ;;; Requests
 
@@ -732,49 +611,6 @@ Return RUN's outcome, or a confirm outcome with the first such question."
   "Questions PARAMS says the user confirmed."
   (seq-filter #'stringp (append (alist-get 'confirmed params) nil)))
 
-(defun overlook-remote-bridge--prompt (params)
-  "Submit PARAMS' text to its conversation, or queue it while the agent is busy."
-  (let ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params)))
-        (text (string-trim (overlook-remote-bridge--string (alist-get 'text params)))))
-    (when (string-empty-p text)
-      (overlook-remote-bridge--fail 400 "empty_text" "Nothing to send"))
-    (unless (overlook-agent-get buffer 'submit)
-      (overlook-remote-bridge--fail 409 "prompt_unsupported"
-                                    (format "%s cannot take a prompt"
-                                            (overlook-remote-bridge--name buffer))))
-    (with-current-buffer buffer
-      (if (and (null overlook-remote-bridge--queue) (overlook-agent-ready-p buffer))
-          (progn (overlook-agent-submit buffer text)
-                 (overlook-remote-bridge--touch buffer)
-                 '(:delivery "sent"))
-        (let ((id (format "queued-%d" (setq overlook-remote-bridge--queue-count
-                                            (1+ overlook-remote-bridge--queue-count)))))
-          (setq overlook-remote-bridge--queue
-                (append overlook-remote-bridge--queue (list (list :id id :text text))))
-          (overlook-remote-bridge--queue-changed buffer)
-          (list :delivery "queued" :queueId id))))))
-
-(defun overlook-remote-bridge--unqueue (params)
-  "Withdraw PARAMS' queued prompt and let delivery go on."
-  (let* ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params)))
-         (id (alist-get 'queueId params)))
-    (with-current-buffer buffer
-      (let ((item (seq-find (lambda (item) (equal id (plist-get item :id)))
-                            overlook-remote-bridge--queue)))
-        (unless item
-          (overlook-remote-bridge--fail 409 "already_sent" "That prompt was sent already"))
-        (setq overlook-remote-bridge--queue (delq item overlook-remote-bridge--queue)
-              overlook-remote-bridge--queue-error nil)))
-    (overlook-remote-bridge--queue-changed buffer)
-    nil))
-
-(defun overlook-remote-bridge--retry-queue (params)
-  "Let PARAMS' conversation deliver its queue again after an error."
-  (let ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params))))
-    (with-current-buffer buffer (setq overlook-remote-bridge--queue-error nil))
-    (overlook-remote-bridge--queue-changed buffer)
-    nil))
-
 (defun overlook-remote-bridge--close-question (buffer)
   "The question confirming that agent BUFFER is to be closed."
   (format "Close agent %s?%s Queued prompts will be discarded. %s"
@@ -784,34 +620,16 @@ Return RUN's outcome, or a confirm outcome with the first such question."
               "This conversation will remain saved for resuming."
             "This agent has no resumable session and cannot be restored.")))
 
-(defun overlook-remote-bridge--close (buffer)
-  "Close agent BUFFER, its remote queue discarded unless closing fails."
-  (with-current-buffer buffer
-    (let ((queue overlook-remote-bridge--queue)
-          (queue-error overlook-remote-bridge--queue-error))
-      (setq overlook-remote-bridge--queue nil
-            overlook-remote-bridge--queue-error nil)
-      (unwind-protect
-          (overlook-agent-close buffer)
-        (when (buffer-live-p buffer)
-          (setq overlook-remote-bridge--queue queue
-                overlook-remote-bridge--queue-error queue-error))))))
-
 (defun overlook-remote-bridge--action (params)
   "Run PARAMS' session action, or ask to confirm it first."
   (let* ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params)))
          (action (overlook-remote-bridge--string (alist-get 'action params)))
          (text (string-trim (overlook-remote-bridge--string (alist-get 'text params))))
-         (run (overlook-agent-get buffer 'remote-action))
-         (controls (overlook-remote-bridge-controls buffer)))
+         (run (overlook-agent-get buffer 'remote-action)))
     (unless (or (equal action "close")
-                (and run (if (equal action "steer")
-                             (plist-get controls :steer)
-                           (member action (plist-get controls :actions)))))
+                (and run (member action (overlook-remote-bridge-actions buffer))))
       (overlook-remote-bridge--fail 400 "unsupported_action"
                                     (format "This agent does not support %s" action)))
-    (when (and (equal action "steer") (string-empty-p text))
-      (overlook-remote-bridge--fail 400 "empty_text" "Nothing to steer"))
     (overlook-remote-bridge--confirming
      (overlook-remote-bridge--confirmed params)
      (pcase action
@@ -820,56 +638,12 @@ Return RUN's outcome, or a confirm outcome with the first such question."
        ("restart" '("Start a fresh conversation? Unsent prompts may be lost.")))
      (lambda ()
        (if (equal action "close")
-           (progn (overlook-remote-bridge--close buffer)
+           (progn (overlook-agent-close buffer)
                   '(:outcome "done" :closed t))
          (let ((result (with-current-buffer buffer (funcall run action text))))
            `(:outcome "done"
              ,@(and (overlook-agent-p result)
                     (list :conversation (overlook-data-agent-id result))))))))))
-
-(defun overlook-remote-bridge--choose (params)
-  "Give PARAMS' conversation the answer it offers under PARAMS' key."
-  (overlook-agent-choose (overlook-remote-bridge--buffer (alist-get 'conversation params))
-                         (overlook-remote-bridge--string (alist-get 'key params)))
-  nil)
-
-(defun overlook-remote-bridge--answer-form (params)
-  "Answer or decline PARAMS' question form with its values."
-  (let* ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params)))
-         (id (overlook-remote-bridge--string (alist-get 'form params)))
-         (values (alist-get 'values params)))
-    (unless (overlook-agent-get buffer 'answer)
-      (overlook-remote-bridge--fail 409 "answer_unsupported"
-                                    (format "%s cannot be answered from here"
-                                            (overlook-remote-bridge--name buffer))))
-    (unless (equal id (overlook-remote-bridge--text
-                       (plist-get (overlook-agent-form buffer) :id)))
-      (overlook-remote-bridge--fail 409 "state_conflict" "That question is no longer asked"))
-    (overlook-agent-answer buffer id (overlook-remote-bridge--string (alist-get 'action params))
-                           (and (consp values) values))
-    nil))
-
-(defun overlook-remote-bridge--attach (params)
-  "Hand PARAMS' file to its conversation's agent; return the text naming it."
-  (let* ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params)))
-         (attach (or (overlook-agent-get buffer 'attach)
-                     (overlook-remote-bridge--fail 409 "attachment_unsupported"
-                                                   "This conversation cannot take files")))
-         (data (with-temp-buffer
-                 (set-buffer-multibyte nil)
-                 (insert-file-contents-literally
-                  (overlook-remote-bridge--string (alist-get 'path params)))
-                 (buffer-string))))
-    (list :text (overlook-remote-bridge--text
-                 (with-current-buffer buffer
-                   (funcall attach (overlook-remote-bridge--string (alist-get 'name params))
-                            data))))))
-
-(defun overlook-remote-bridge--earlier (params)
-  "Last reply and transcript tail of PARAMS' conversation."
-  (let ((buffer (overlook-remote-bridge--buffer (alist-get 'conversation params))))
-    (list :reply (overlook-remote-bridge--text (overlook-agent-reply buffer))
-          :transcript (overlook-remote-bridge-tail buffer))))
 
 (defun overlook-remote-bridge--row (params)
   "Row at PARAMS' key path in the latest dashboard."
@@ -962,22 +736,15 @@ so bye is never written into the middle of a line."
       (cancel-timer overlook-remote-bridge--outbox-timer))
     (condition-case nil
         (progn
-          (dolist (entry overlook-remote-bridge--outbox)
-            (process-send-string process (car entry)))
+          (dolist (text overlook-remote-bridge--outbox)
+            (process-send-string process text))
           (setq overlook-remote-bridge--outbox nil
                 overlook-remote-bridge--outbox-timer nil)
           (process-send-string process "{\"jsonrpc\":\"2.0\",\"method\":\"bye\",\"params\":{}}\n"))
       (error nil))))
 
 (defconst overlook-remote-bridge--methods
-  '(("conversation.prompt" . overlook-remote-bridge--prompt)
-    ("conversation.unqueue" . overlook-remote-bridge--unqueue)
-    ("conversation.retry" . overlook-remote-bridge--retry-queue)
-    ("conversation.action" . overlook-remote-bridge--action)
-    ("conversation.choose" . overlook-remote-bridge--choose)
-    ("conversation.answer" . overlook-remote-bridge--answer-form)
-    ("conversation.attach" . overlook-remote-bridge--attach)
-    ("conversation.earlier" . overlook-remote-bridge--earlier)
+  '(("conversation.action" . overlook-remote-bridge--action)
     ("node.command" . overlook-remote-bridge--command)
     ("node.diff" . overlook-remote-bridge--diff)
     ("session.show" . overlook-remote-bridge--show)
@@ -1010,25 +777,14 @@ so bye is never written into the middle of a line."
   (overlook-toggle-hooks nil overlook-remote-bridge--hooks)
   (overlook-stop-updates 'bridge)
   (dolist (timer (list overlook-remote-bridge--retry-timer
-                       (car overlook-remote-bridge--flush-timer)
-                       overlook-remote-bridge--queue-timer))
+                       (car overlook-remote-bridge--flush-timer)))
     (when (timerp timer) (cancel-timer timer)))
   (overlook-remote-bridge--bye)
   (let ((process overlook-remote-bridge--process))
     (overlook-remote-bridge--disconnected)
     (when process (delete-process process)))
-  (dolist (buffer (overlook-agent-buffers))
-    (with-current-buffer buffer
-      (setq overlook-remote-bridge--queue nil
-            overlook-remote-bridge--queue-error nil)))
-  ;; Events go unrecorded while off, so a later connection reports the gap.
-  (when overlook-remote-bridge--sent-dashboard
-    (setq overlook-remote-bridge--lost (max 1 overlook-remote-bridge--lost)))
   (setq overlook-remote-bridge--retry-timer nil
         overlook-remote-bridge--flush-timer nil
-        overlook-remote-bridge--queue-timer nil
-        overlook-remote-bridge--events nil
-        overlook-remote-bridge--event-totals (cons 0 0)
         overlook-remote-bridge--sent-dashboard nil
         overlook-remote-bridge--rows nil
         overlook-remote-bridge--dirty nil

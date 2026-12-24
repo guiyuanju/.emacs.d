@@ -115,12 +115,6 @@
 (defvar overlook-bridge-test--log nil
   "What the fake agent and rows were asked to do, newest first.")
 
-(defvar overlook-bridge-test--ready t
-  "Whether the fake agent takes a prompt now.")
-
-(defvar overlook-bridge-test--form-id "form-1"
-  "Id of the form the fake agent waits on.")
-
 (defun overlook-bridge-test--section ()
   "The fake dashboard: a project with commands, the agent and file rows."
   (list
@@ -148,39 +142,20 @@
                          (overlook-row :content "same"))))))))
 
 (defun overlook-bridge-test--identity (root)
-  "Identity of a fake agent working in ROOT, with every capability."
+  "Identity of a fake agent working in ROOT."
   `((agent . "claude") (root . ,(file-name-as-directory root))
-    (submit . ,(lambda (text) (push (list 'submit text) overlook-bridge-test--log)))
-    (ready . ,(lambda () overlook-bridge-test--ready))
-    (reply . ,(lambda () "Done: café"))
     (title . ,(lambda () "Fix the bug"))
-    (choices . ,(lambda () (list (list "y" "Allow" (lambda () (push 'chose overlook-bridge-test--log))))))
-    (form . ,(lambda ()
-               (list :id overlook-bridge-test--form-id :message "Pick" :answerable t
-                     :fields (list (list :key "k" :type "single" :title "K" :description ""
-                                         :required t :other :null
-                                         :options (list (list :value "a" :title "A"
-                                                              :description "")))))))
-    (answer . ,(lambda (id action values)
-                 (push (list 'answer id action values) overlook-bridge-test--log)))
-    (remote-controls
-     . ,(lambda ()
-          (list :steer t :actions '("model" "stop" "restart")
-                :slash '((:name "/compact" :description ""))
-                :settings (list (list :id "model" :label "Model" :value "opus"
-                                      :choices (list (list :value "opus" :name "Opus")
-                                                     (list :value "sonnet" :name "Sonnet")))))))
+    (session . ,(lambda () "session-1"))
+    (choices . ,(lambda () (list (list "y" "Allow" #'ignore))))
+    (remote-controls . ,(lambda () '(:actions ("reload" "restart" "fork"))))
     (remote-action
      . ,(lambda (action text)
           (pcase action
-            ("stop" (error "Boom"))
+            ("reload" (error "Boom"))
+            ("fork" (user-error "Nothing to fork"))
             ("restart" (when (y-or-n-p "Busy. Continue?")
-                         (push (list action text) overlook-bridge-test--log)))
-            ("model" (when (equal text "bad") (user-error "Unknown model: bad"))
-             (push (list action text) overlook-bridge-test--log))
-            (_ (push (list action text) overlook-bridge-test--log)))
-          (current-buffer)))
-    (attach . ,(lambda (name data) (format "@%s:%d" name (length data))))))
+                         (push (list action text) overlook-bridge-test--log))))
+          (current-buffer)))))
 
 (defmacro overlook-bridge-test-with-daemon (&rest body)
   "Run BODY with a fake agent and the mode connected to a fake daemon.
@@ -192,15 +167,12 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
           (overlook-remote-bridge-retry-delays '(0.05 . 0.2))
           (overlook-remote-bridge-flush-delay 0.01)
           (overlook-remote-bridge-dashboard-interval 0)
-          (overlook-remote-bridge-buffer-limits overlook-remote-bridge-buffer-limits)
           (overlook-agent-notify-function #'ignore)
           (overlook-sections (list #'overlook-bridge-test--section))
           (overlook-bridge-test--received nil)
           (overlook-bridge-test--client nil)
           (overlook-bridge-test--partial "")
           (overlook-bridge-test--log nil)
-          (overlook-bridge-test--ready t)
-          (overlook-bridge-test--form-id "form-1")
           (overlook-bridge-test--agent (generate-new-buffer "olb-agent"))
           (server (overlook-bridge-test--serve overlook-remote-bridge-socket))
           (id (overlook-data-agent-id overlook-bridge-test--agent)))
@@ -260,7 +232,6 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
           (should (= (alist-get 'protocol params) 1))
           (should (equal (alist-get 'epoch params) overlook-remote-bridge--epoch))
           (should (= (alist-get 'pid params) (emacs-pid)))
-          (should (natnump (alist-get 'lost params)))
           (should (equal (alist-get 'emacs params) emacs-version)))
         (let* ((dashboard (alist-get 'dashboard sync))
                (projects (car dashboard))
@@ -268,8 +239,7 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
                (agent (seq-find (lambda (node) (equal (alist-get 'conversation node) id))
                                 (alist-get 'children shop)))
                (file (overlook-bridge-test--node dashboard "a.el"))
-               (conversation (overlook-bridge-test--conversation sync id))
-               (controls (alist-get 'controls conversation)))
+               (conversation (overlook-bridge-test--conversation sync id)))
           (should (equal (alist-get 'kind projects) "group"))
           (should (eq (alist-get 'heading projects) t))
           (should (equal (alist-get 'kind shop) "project"))
@@ -293,18 +263,9 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
           (should (equal (alist-get 'root conversation) (file-name-as-directory root)))
           (should (equal (alist-get 'folder conversation)
                          (file-name-nondirectory (directory-file-name root))))
-          (should (eq (alist-get 'canAttach conversation) t))
-          (should (equal (alist-get 'id (alist-get 'form conversation)) "form-1"))
-          (should (equal (alist-get 'fields (alist-get 'form conversation))
-                         '(((key . "k") (type . "single") (title . "K") (required . t)
-                            (options ((value . "a") (title . "A")))))))
-          (should (eq (alist-get 'steer controls) t))
-          (should (equal (alist-get 'actions controls) '("model" "stop" "restart" "close")))
-          (should (equal (alist-get 'slash controls) '(((name . "/compact")))))
-          (should (equal (alist-get 'settings controls)
-                         '(((id . "model") (label . "Model") (value . "opus")
-                            (choices ((value . "opus") (name . "Opus"))
-                                     ((value . "sonnet") (name . "Sonnet"))))))))))))
+          (should (equal (alist-get 'session conversation) "session-1"))
+          (should (equal (alist-get 'controls conversation)
+                         '((actions "reload" "restart" "fork" "close")))))))))
 
 (ert-deftest overlook-bridge-shows-its-state-in-the-mode-line ()
   (overlook-bridge-test-with-daemon
@@ -316,40 +277,6 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
   (should-not (memq #'overlook-remote-bridge--mode-line overlook-mode-line-functions)))
 
 ;;; Publishing
-
-(ert-deftest overlook-bridge-forwards-and-merges-events ()
-  (overlook-bridge-test-with-daemon
-    (with-current-buffer overlook-bridge-test--agent
-      (overlook-agent-event 'prompt :text "Go")
-      (overlook-agent-event 'text :text "Hel")
-      (overlook-agent-event 'text :text "lo" :images (list (list :file "shot.png")))
-      (overlook-agent-event 'tool :id "t1" :title "Read a.el" :status "pending" :kind "read"
-                            :diffs (list (list :file "a.el" :old nil :new "x")))
-      (overlook-agent-event 'tool :id "t1" :status "completed" :output "done")
-      (overlook-agent-event 'tool :id "t2" :status "failed")
-      (overlook-agent-event 'end)
-      (overlook-agent-event 'error :text "bad"))
-    (let ((events (mapcar (lambda (_) (alist-get 'params (overlook-bridge-test--take-method "agent.event")))
-                          (number-sequence 1 6))))
-      (should (equal (mapcar (lambda (event) (alist-get 'type event)) events)
-                     '("prompt" "text" "tool" "tool" "end" "error")))
-      (dolist (event events)
-        (should (equal (alist-get 'conversation event) id))
-        (should (string-match-p "\\`[0-9-]+T[0-9:]+\\.[0-9]\\{3\\}Z\\'" (alist-get 'at event))))
-      (pcase-let ((`(,prompt ,text ,tool ,other ,end ,error) events))
-        (should (equal (alist-get 'text prompt) "Go"))
-        (should (equal (alist-get 'text text) "Hello"))
-        (should (equal (alist-get 'images text)
-                       `(((file . ,(expand-file-name "shot.png" (file-name-as-directory root)))))))
-        (should (equal (alist-get 'id tool) "t1"))
-        (should (equal (alist-get 'title tool) "Read a.el"))
-        (should (equal (alist-get 'status tool) "completed"))
-        (should (equal (alist-get 'kind tool) "read"))
-        (should (equal (alist-get 'output tool) "done"))
-        (should (equal (alist-get 'diffs tool) '(((file . "a.el") (old . "") (new . "x")))))
-        (should (equal (alist-get 'id other) "t2"))
-        (should-not (assq 'text end))
-        (should (equal (alist-get 'text error) "bad"))))))
 
 (ert-deftest overlook-bridge-sends-only-changed-states ()
   (overlook-bridge-test-with-daemon
@@ -373,36 +300,13 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
                      "working")))
     (overlook-bridge-test--quiet 0.1)
     (should-not overlook-bridge-test--received)
-    ;; A killed agent's events go before its removal.
+    ;; What an agent does is the daemon's to follow.
     (with-current-buffer overlook-bridge-test--agent (overlook-agent-event 'end))
     (kill-buffer overlook-bridge-test--agent)
     (overlook-agent-changed)
     (overlook-bridge-test--find (lambda (message) (equal (alist-get 'method message) "dashboard.set")))
-    (should (equal (seq-take (overlook-bridge-test--methods) 2) '("agent.event" "conversation.remove")))
-    (should (equal (alist-get 'conversation (alist-get 'params (cadr overlook-bridge-test--received))) id))))
-
-(ert-deftest overlook-bridge-buffers-events-while-disconnected ()
-  (overlook-bridge-test-with-daemon
-    (setq overlook-remote-bridge-buffer-limits (cons 2 (* 1024 1024))
-          overlook-remote-bridge-retry-delays '(0.3 . 0.3))
-    (delete-process overlook-bridge-test--client)
-    (overlook-bridge-test--wait (lambda () (not (eq overlook-remote-bridge--state 'live))))
-    (with-current-buffer overlook-bridge-test--agent
-      (overlook-agent-event 'prompt :text "one")
-      (overlook-agent-event 'prompt :text "two")
-      (overlook-agent-event 'prompt :text "three"))
-    (should (= overlook-remote-bridge--lost 1))
-    (let ((hello (alist-get 'params (overlook-bridge-test--find
-                                     (lambda (message) (equal (alist-get 'method message) "hello"))))))
-      (should (= (alist-get 'lost hello) 1))
-      (should (equal (alist-get 'epoch hello) overlook-remote-bridge--epoch)))
-    (should (overlook-bridge-test--conversation (overlook-bridge-test--handshake) id))
-    (should (equal (mapcar (lambda (_) (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method
-                                                                             "agent.event"))))
-                           '(1 2))
-                   '("two" "three")))
-    (should (= overlook-remote-bridge--lost 0))
-    (should-not overlook-remote-bridge--events)))
+    (should (equal (car (overlook-bridge-test--methods)) "conversation.remove"))
+    (should (equal (alist-get 'conversation (alist-get 'params (car overlook-bridge-test--received))) id))))
 
 (ert-deftest overlook-bridge-sends-dashboards-at-most-once-an-interval ()
   (overlook-bridge-test-with-daemon
@@ -429,19 +333,11 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
 (ert-deftest overlook-bridge-writes-long-messages-in-order ()
   (overlook-bridge-test-with-daemon
     (let ((long (make-string (* 5 overlook-remote-bridge--chunk) ?é)))
-      (with-current-buffer overlook-bridge-test--agent
-        (overlook-agent-event 'text :text long)
-        (overlook-agent-event 'prompt :text "after"))
-      (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "agent.event")))
-                     long))
-      (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "agent.event")))
-                     "after")))
-    ;; Events left unwritten when the connection closes count as lost.
-    (setq overlook-remote-bridge--lost 0
-          overlook-remote-bridge--outbox (list (cons "a" t) (cons "b" nil) (cons "c" t)))
-    (overlook-remote-bridge--clear-outbox)
-    (should (= overlook-remote-bridge--lost 2))
-    (should-not overlook-remote-bridge--outbox)))
+      (dolist (text (list long "after"))
+        (overlook-remote-bridge--notify "test" (list :text text)))
+      (dolist (text (list long "after"))
+        (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "test")))
+                       text))))))
 
 (ert-deftest overlook-bridge-gives-up-on-an-unanswered-hello ()
   (let ((overlook-bridge-test--received nil)
@@ -509,9 +405,8 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
       (process-send-string overlook-bridge-test--client "\n")
       (overlook-bridge-test--take (lambda (message) (equal (alist-get 'id message) 102))))
     ;; Text that is not valid UTF-8 arrives with replacement characters.
-    (with-current-buffer overlook-bridge-test--agent
-      (overlook-agent-event 'text :text (concat "a" (string #x3fffa0) "é")))
-    (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "agent.event")))
+    (overlook-remote-bridge--notify "test" (list :text (concat "a" (string #x3fffa0) "é")))
+    (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "test")))
                    "a�é"))))
 
 (ert-deftest overlook-bridge-marks-conversations-seen-and-resyncs ()
@@ -553,85 +448,33 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
         (should (= 1 (seq-count (lambda (f) (eq f function)) (default-value hook)))))
       (should (equal (overlook-bridge-test--timers) timers))
       (should (eq overlook-remote-bridge--state 'live))
-      (with-current-buffer overlook-bridge-test--agent
-        (overlook-agent-event 'prompt :text "after reload"))
-      (should (equal (alist-get 'text (alist-get 'params (overlook-bridge-test--take-method "agent.event")))
-                     "after reload"))
+      (with-current-buffer overlook-bridge-test--agent (setq overlook-agent-status 'working))
+      (overlook-agent-changed)
+      (overlook-bridge-test--take-method "conversation.set")
       (should (eq (overlook-bridge-test--result "ping") nil))
       (should-not (member "hello" (overlook-bridge-test--methods))))))
 
 ;;; Requests
 
-(ert-deftest overlook-bridge-prompts-and-queues ()
-  (overlook-bridge-test-with-daemon
-    (should (equal (overlook-bridge-test--result "conversation.prompt" `(:conversation ,id :text " hi "))
-                   '((delivery . "sent"))))
-    (should (equal overlook-bridge-test--log '((submit "hi"))))
-    (should (equal (overlook-bridge-test--error "conversation.prompt" `(:conversation ,id :text "  "))
-                   '(400 "empty_text")))
-    (should (equal (overlook-bridge-test--error "conversation.prompt" '(:conversation "gone" :text "x"))
-                   '(404 "conversation_missing")))
-    (setq overlook-bridge-test--ready nil)
-    ;; The queue's new state is sent before the response.
-    (let* ((response (overlook-bridge-test--request "conversation.prompt" `(:conversation ,id :text "later")))
-           (queued (alist-get 'queueId (alist-get 'result response)))
-           (set (overlook-bridge-test--take-method "conversation.set")))
-      (should (equal (alist-get 'delivery (alist-get 'result response)) "queued"))
-      (should (equal (alist-get 'queue (alist-get 'conversation (alist-get 'params set)))
-                     `(((id . ,queued) (text . "later")))))
-      (let ((second (alist-get 'queueId (overlook-bridge-test--result
-                                         "conversation.prompt" `(:conversation ,id :text "later")))))
-        (should-not (equal queued second))
-        (should (equal (overlook-bridge-test--result "conversation.unqueue"
-                                                     `(:conversation ,id :queueId ,second))
-                       nil))
-        (should (equal (overlook-bridge-test--error "conversation.unqueue"
-                                                    `(:conversation ,id :queueId ,second))
-                       '(409 "already_sent"))))
-      ;; A failed delivery waits for a retry.
-      (with-current-buffer overlook-bridge-test--agent
-        (setq overlook-remote-bridge--queue-error "failed"))
-      (setq overlook-bridge-test--ready t)
-      (overlook-remote-bridge--deliver)
-      (should (equal overlook-bridge-test--log '((submit "hi"))))
-      (should-not (overlook-bridge-test--result "conversation.retry" `(:conversation ,id)))
-      (should-not (buffer-local-value 'overlook-remote-bridge--queue-error overlook-bridge-test--agent))
-      (overlook-remote-bridge--deliver)
-      (should (equal overlook-bridge-test--log '((submit "later") (submit "hi"))))
-      (should-not (buffer-local-value 'overlook-remote-bridge--queue overlook-bridge-test--agent))
-      (should-not overlook-remote-bridge--queue-timer)
-      (should (equal (overlook-bridge-test--error "conversation.unqueue"
-                                                  `(:conversation ,id :queueId ,queued))
-                     '(409 "already_sent"))))
-    ;; An agent without submit cannot take prompts.
-    (with-current-buffer overlook-bridge-test--agent
-      (setf (alist-get 'submit overlook-agent-identity nil t) nil))
-    (should (equal (overlook-bridge-test--error "conversation.prompt" `(:conversation ,id :text "x"))
-                   '(409 "prompt_unsupported")))))
-
 (ert-deftest overlook-bridge-runs-session-actions-with-confirmations ()
   (overlook-bridge-test-with-daemon
-    (should (equal (overlook-bridge-test--result "conversation.action"
-                                                 `(:conversation ,id :action "steer" :text "turn"))
-                   `((outcome . "done") (conversation . ,id))))
-    (should (equal overlook-bridge-test--log '(("steer" "turn"))))
+    ;; What the daemon does itself is not asked of Emacs.
     (should (equal (overlook-bridge-test--error "conversation.action"
-                                                `(:conversation ,id :action "steer" :text " "))
-                   '(400 "empty_text")))
-    (should (equal (overlook-bridge-test--error "conversation.action"
-                                                `(:conversation ,id :action "eval" :text "x"))
+                                                `(:conversation ,id :action "stop"))
                    '(400 "unsupported_action")))
-    (should (equal (overlook-bridge-test--result "conversation.action"
-                                                 `(:conversation ,id :action "model" :text "sonnet"))
-                   `((outcome . "done") (conversation . ,id))))
-    (should (equal (car overlook-bridge-test--log) '("model" "sonnet")))
     (should (equal (overlook-bridge-test--error "conversation.action"
-                                                `(:conversation ,id :action "model" :text "bad"))
+                                                '(:conversation "gone" :action "fork"))
+                   '(404 "conversation_missing")))
+    (should (equal (overlook-bridge-test--error "conversation.action"
+                                                `(:conversation ,id :action "fork"))
                    '(409 "state_conflict")))
-    (should (equal (overlook-bridge-test--error "conversation.action" `(:conversation ,id :action "stop"))
-                   '(500 "internal_error")))
+    (should (equal (car (overlook-bridge-test--error
+                         "conversation.action"
+                         `(:conversation ,id :action "reload"
+                           :confirmed ["Reload this session? Unsent prompts may be lost."])))
+                   500))
+    (should (= (car (overlook-bridge-test--error "eval")) -32601))
     ;; Restart asks its own question, then the agent's, before it runs.
-    (setq overlook-bridge-test--log nil)
     (let* ((first (overlook-bridge-test--result "conversation.action"
                                                 `(:conversation ,id :action "restart" :confirmed [])))
            (question (alist-get 'question first))
@@ -646,13 +489,8 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
                       `(:conversation ,id :action "restart" :confirmed [,question "Busy. Continue?"]))
                      `((outcome . "done") (conversation . ,id))))
       (should (equal overlook-bridge-test--log '(("restart" "")))))
-    ;; Close asks first, discards the queue, and the conversation goes.
-    (with-current-buffer overlook-bridge-test--agent
-      (setq overlook-remote-bridge--queue '((:id "queued-x" :text "x"))))
-    (cl-letf (((symbol-function 'overlook-agent-close)
-               (lambda (buffer)
-                 (should-not (buffer-local-value 'overlook-remote-bridge--queue buffer))
-                 (kill-buffer buffer))))
+    ;; Close asks first, and the conversation goes.
+    (cl-letf (((symbol-function 'overlook-agent-close) #'kill-buffer))
       (let ((question (alist-get 'question (overlook-bridge-test--result
                                             "conversation.action"
                                             `(:conversation ,id :action "close")))))
@@ -667,45 +505,6 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
     (should (equal (alist-get 'conversation (alist-get 'params (overlook-bridge-test--take-method
                                                                 "conversation.remove")))
                    id))))
-
-(ert-deftest overlook-bridge-answers-choices-forms-and-attachments ()
-  (overlook-bridge-test-with-daemon
-    (should-not (overlook-bridge-test--result "conversation.choose" `(:conversation ,id :key "y")))
-    (should (equal overlook-bridge-test--log '(chose)))
-    (should (equal (overlook-bridge-test--error "conversation.choose" `(:conversation ,id :key "n"))
-                   '(409 "state_conflict")))
-    (should-not (overlook-bridge-test--result
-                 "conversation.answer"
-                 `(:conversation ,id :form "form-1" :action "accept" :values (:k "a" :many ["x" "y"]))))
-    (should (equal (car overlook-bridge-test--log)
-                   '(answer "form-1" "accept" ((k . "a") (many . ["x" "y"])))))
-    (should (equal (overlook-bridge-test--error "conversation.answer"
-                                                `(:conversation ,id :form "old" :action "decline"))
-                   '(409 "state_conflict")))
-    (let ((file (make-temp-file "olb-upload" nil ".png" "\211PNG-bytes")))
-      (unwind-protect
-          (should (equal (overlook-bridge-test--result
-                          "conversation.attach"
-                          `(:conversation ,id :path ,file :name "phone-1.png"))
-                         '((text . "@phone-1.png:10"))))
-        (delete-file file)))
-    (should (equal (overlook-bridge-test--result "conversation.earlier" `(:conversation ,id))
-                   '((reply . "Done: café") (transcript . "earlier\nlatest"))))
-    (should (equal (overlook-bridge-test--result "ping") nil))
-    (let ((error (alist-get 'error (overlook-bridge-test--request "eval"))))
-      (should (= (alist-get 'code error) -32601))
-      (should-not (alist-get 'data error)))
-    ;; An agent without these capabilities refuses them by name.
-    (with-current-buffer overlook-bridge-test--agent
-      (setq overlook-agent-identity '((agent . "plain"))))
-    (should (equal (overlook-bridge-test--error "conversation.answer"
-                                                `(:conversation ,id :form "form-1" :action "accept"))
-                   '(409 "answer_unsupported")))
-    (should (equal (overlook-bridge-test--error "conversation.attach"
-                                                `(:conversation ,id :path "/nonexistent" :name "x.png"))
-                   '(409 "attachment_unsupported")))
-    (should (equal (overlook-bridge-test--error "conversation.retry" '(:conversation "gone"))
-                   '(404 "conversation_missing")))))
 
 (ert-deftest overlook-bridge-runs-row-commands-and-diffs ()
   (overlook-bridge-test-with-daemon
@@ -767,34 +566,6 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
                    (make-hash-table :test #'equal))))
     (should (equal (mapcar (lambda (node) (plist-get node :title)) sections) '("Inbox")))))
 
-(ert-deftest overlook-bridge-splits-long-text-and-cuts-output ()
-  (with-temp-buffer
-    (let* ((text (make-string (+ overlook-remote-bridge--text-limit 10) ?a))
-           (events (overlook-remote-bridge-events (current-buffer) (list :type 'text :text text)))
-           (tool (car (overlook-remote-bridge-events
-                       (current-buffer)
-                       (list :type 'tool :id "t" :output (make-string (* 300 1024) ?é)
-                             :diffs (list (list :file "big" :old (make-string (* 3 1024 1024) ?x)
-                                                :new "")))))))
-      (should (> (length events) 1))
-      (should (equal (apply #'concat (mapcar (lambda (event) (plist-get event :text)) events)) text))
-      (should (<= (string-bytes (plist-get tool :output)) overlook-remote-bridge--output-limit))
-      (should-not (plist-get tool :diffs))
-      (should-not (overlook-remote-bridge-events (current-buffer) '(:type unknown))))))
-
-(ert-deftest overlook-bridge-merges-only-allowed-neighbours ()
-  (let ((text (lambda (conversation text) (list :conversation conversation :at "t" :type "text" :text text)))
-        (tool (lambda (id &rest more) (append (list :conversation "c" :at "t" :type "tool" :id id) more))))
-    (should (equal (plist-get (overlook-remote-bridge-merge (funcall text "c" "a") (funcall text "c" "b")) :text)
-                   "ab"))
-    (should-not (overlook-remote-bridge-merge (funcall text "c" "a") (funcall text "d" "b")))
-    (should-not (overlook-remote-bridge-merge (funcall tool "1") (funcall tool "2")))
-    (let ((merged (overlook-remote-bridge-merge (funcall tool "1" :title "T" :status "pending")
-                                                (funcall tool "1" :status "completed"))))
-      (should (equal (plist-get merged :title) "T"))
-      (should (equal (plist-get merged :status) "completed")))
-    (should-not (overlook-remote-bridge-merge (funcall text "c" "a") (funcall tool "1")))))
-
 ;;; overlook-remote-bridge-test.el ends here
 
 ;;; Supervision
@@ -803,11 +574,11 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
   (overlook-bridge-test-with-daemon
     (should (memq #'overlook-remote-bridge--bye kill-emacs-hook))
     ;; Queued output goes before bye, so bye starts a line of its own.
-    (overlook-remote-bridge--notify "agent.event" '(:conversation "x" :at "t" :type "end"))
+    (overlook-remote-bridge--notify "test" nil)
     (overlook-remote-bridge-mode -1)
     (should-not (memq #'overlook-remote-bridge--bye kill-emacs-hook))
     (overlook-bridge-test--take-method "bye")
-    (should (equal (car (last (overlook-bridge-test--methods))) "agent.event"))))
+    (should (equal (car (last (overlook-bridge-test--methods))) "test"))))
 
 (ert-deftest overlook-bridge-restarts-emacs-on-request ()
   (overlook-bridge-test-with-daemon
@@ -824,7 +595,7 @@ BODY sees the agent's conversation id as `id' and the sync's params as `sync'."
     (let ((overlook-agent-saved '(((session . "saved")))) calls)
       (with-current-buffer overlook-bridge-test--agent
         (setf (alist-get 'session overlook-agent-identity) (lambda () "live")))
-      (should (equal (plist-get (overlook-remote-bridge-conversation overlook-bridge-test--agent nil nil)
+      (should (equal (plist-get (overlook-remote-bridge-conversation overlook-bridge-test--agent)
                                 :session)
                      "live"))
       (cl-letf (((symbol-function 'select-frame-set-input-focus) #'ignore)
