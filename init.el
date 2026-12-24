@@ -1010,11 +1010,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :ensure nil
   :commands (iuiw-notify-send iuiw-notify-set-key iuiw-notify-set-encryption-key))
 
-(use-package iuiw-notify-overlook
-  :ensure nil
-  :after overlook
-  :demand t)
-
 (use-package totp-auth
   :commands (totp-auth totp-auth-add-secret totp-auth-import-file)
   :config
@@ -1743,7 +1738,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :load-path "site-lisp/overlook"
   ;; 点击 agent 通知时回到 Emacs 并跳到该 agent。
   :ensure-system-package (terminal-notifier . "brew install terminal-notifier")
-  :commands (overlook overlook-agent-resume-toggle overlook-agent-switch overlook-agent-send overlook-agent-shell-handoff
+  :commands (overlook overlook-service-continue overlook-agent-switch overlook-agent-send overlook-agent-shell-handoff
              overlook-close-project
              overlook-agent-project-root overlook-project-guess-root
              overlook-agent-shell-claude-switch-account)
@@ -1771,10 +1766,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
                             overlook--projects-section
                             iuiw-workspace--inbox-section))
   (overlook-agent-shell-ignore-function #'iuiw-assistant-shell-p)
-  (overlook-usage-file (expand-file-name "claude-usage.json" iuiw-state-directory))
-  ;; 只用本次会话里已读过的 key，后台刷新余额不触发 Touch ID；读到之前不显示这一行。
-  (overlook-usage-deepseek-api-key (lambda () (bound-and-true-p iuiw-deepseek-api-key)))
-  (overlook-usage-deepseek-state-file (expand-file-name "deepseek-spending.json" iuiw-state-directory))
   (overlook-agent-saved-file (expand-file-name "overlook-agents.eld" iuiw-state-directory))
   (overlook-agent-forks-file (expand-file-name "overlook-forks.eld" iuiw-state-directory))
   (overlook-agent-shell-configs
@@ -1792,7 +1783,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (require 'overlook-agent-shell)
   (require 'overlook-usage)
   (require 'overlook-service)
-  (require 'overlook-agent-resume)
   (require 'overlook-agent-worktree)
   (require 'overlook-agent-diff)
   (add-hook 'overlook-agent-worktree-task-functions #'iuiw-workspace-worktree-task)
@@ -1822,7 +1812,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
               ("codex" . ,(nerd-icons-codicon "nf-cod-openai"))
               ("antigravity" . ,(nerd-icons-codicon "nf-cod-sparkle"))
               ("deepseek" . ,(nerd-icons-mdicon "nf-md-dolphin")))))
-  (require 'overlook-usage-deepseek)
   ;; 看板的键在 evil normal state 里同样可用，另加 gr 刷新；一行折成多行时 j/k 仍按整行走，j 跨过折叠的行。
   (with-eval-after-load 'evil
     (pcase-dolist (`(,key . ,command) overlook-keys)

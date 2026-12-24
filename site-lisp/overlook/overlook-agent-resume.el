@@ -25,6 +25,9 @@
 
 ;; One-shot, session-bound continuation appointments with idle sleep prevention.
 
+;; Agents that overlook-sessiond runs go on by themselves without this; see
+;; `overlook-service-mode'.
+
 ;;; Code:
 
 (require 'overlook-agent)
@@ -116,6 +119,7 @@
          (row (overlook-agent-call buffer 'usage-row))
          (session (overlook-agent-session buffer)))
     (when (and session row
+               (not (bound-and-true-p overlook-service-mode))
                (eq (overlook-usage-state row) 'exhausted)
                (overlook-agent-get buffer 'submit)
                (overlook-agent-get buffer 'ready)
@@ -248,13 +252,14 @@ Interactively use the agent at point, or the current agent buffer."
 (defun overlook-agent-resume--commands (buffer)
   "Return appointment commands for agent BUFFER."
   (let ((job (cdr (assq buffer overlook-agent-resume--jobs))))
-    (append
+    (unless (bound-and-true-p overlook-service-mode)
+     (append
      (and (memq (plist-get job :phase) '(quota waiting))
           (list (list :name "resume-now" :label "Continue now"
                       :run (lambda () (overlook-agent-resume-now buffer)))))
      (and (or job (overlook-agent-get buffer 'usage-row))
           (list (list :name "resume" :label (if job "Cancel continuation" "Continue after quota reset")
-                      :run (lambda () (overlook-agent-resume-toggle buffer))))))))
+                      :run (lambda () (overlook-agent-resume-toggle buffer)))))))))
 
 (add-hook 'overlook-agent-turn-start-hook #'overlook-agent-resume--started)
 (add-hook 'overlook-agent-turn-end-hook #'overlook-agent-resume--stopped)

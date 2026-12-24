@@ -182,7 +182,7 @@
 
 (defun overlook-usage-subscription--poll ()
   "Start due quota requests for the configured accounts."
-  (when overlook-usage-mode
+  (when (and overlook-usage-mode (not overlook-usage-source-function))
    (let ((accounts (and (fboundp 'overlook-agent-shell-claude-accounts)
                        (overlook-agent-shell-claude-accounts))))
     (dolist (entry (or accounts '((nil))))

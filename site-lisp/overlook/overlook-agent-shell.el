@@ -39,7 +39,7 @@
 ;; - Claude agents run as one of `overlook-agent-shell-claude-accounts',
 ;;   the one `overlook-agent-shell-claude-account' names when they start;
 ;;   `overlook-agent-shell-claude-switch-account' changes it, for agents
-;;   started or resumed from then on.  An account other than the first
+;;   started from then on.  An account other than the first
 ;;   gets its OAuth token, from `claude setup-token', in the process's
 ;;   environment, and its name after the agent's on the dashboard, or
 ;;   its label from `overlook-account-labels' when it has one; the mode
@@ -497,7 +497,8 @@ Each image is as `overlook-agent-shell--image' gives it."
 
 (defun overlook-agent-shell--save-plan-usage (windows)
   "Save Claude's plan usage WINDOWS, under this shell's account."
-  (when (and windows (fboundp 'overlook-usage-save-claude))
+  (when (and windows (fboundp 'overlook-usage-save-claude)
+             (not (bound-and-true-p overlook-usage-source-function)))
     (overlook-usage-save-claude
      (mapcar (pcase-lambda (`(,key . ,window))
                `(,key (used_percentage . ,(round (* 100 (or (map-elt window 'utilization) 0))))
@@ -546,7 +547,7 @@ The token of one only known elsewhere is the symbol `elsewhere'."
     (unless (equal identity default) identity)))
 
 (defun overlook-agent-shell-claude-switch-account (account)
-  "Have Claude agents started or resumed from now on run as ACCOUNT."
+  "Have Claude agents started from now on run as ACCOUNT."
   (interactive
    (list (completing-read (format "Claude account (now %s): "
                                   (overlook-agent-shell-claude-current-account))

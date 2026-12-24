@@ -125,6 +125,33 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
         (should (equal shown (list buffer)))
         (should-error (overlook-service-ask "sage" " ") :type 'user-error)))))
 
+(ert-deftest overlook-service-has-the-quotas ()
+  (let ((overlook-service--view
+         '((quotas ((kind . "claude") (login . "june") (url . "https://x")
+                    (windows ((label . "5h") (used . 42) (resets . 1200))))
+                   ((kind . "claude") (account . "work") (windows ((label . "5h") (used . 7))))
+                   ((kind . "deepseek") (stale . t) (windows ((label . "$") (used . 25) (text . "6.00"))))))))
+    (let ((rows (overlook-service--usage)))
+      (should (equal (mapcar (lambda (row) (substring-no-properties (car row))) rows)
+                     '("claude" "claude @work" "deepseek")))
+      (should (equal (cdr (car rows)) '(("5h" 42 1200))))
+      (should (equal (get-text-property 0 'overlook-account (caar rows)) "june"))
+      (should (equal (cdr (nth 2 rows)) '(("$" 25 "6.00 stale")))))))
+
+(ert-deftest overlook-service-continues-agents ()
+  (overlook-service-test--agent '((id . "a") (kind . "claude"))
+    (should-not (overlook-service--continue-commands buffer))
+    (push '(quotas ((kind . "claude"))) overlook-service--view)
+    (let ((commands (overlook-service--continue-commands buffer)))
+      (should (= 1 (length commands)))
+      (funcall (plist-get (car commands) :run)))
+    (should (equal calls '(("continue" (id . "a") (do . "later")))))
+    (push '(continue (phase . "waiting") (at . "2026-12-24T10:00:00Z")) (cdr (car (alist-get 'agents overlook-service--view))))
+    (should (string-search "continues 12-24" (overlook-service--mark buffer)))
+    (should (= 2 (length (overlook-service--continue-commands buffer))))
+    (overlook-service-continue buffer)
+    (should (equal (car calls) '("continue" (id . "a") (do . "never"))))))
+
 ;;; What the service asks of Emacs
 
 (defmacro overlook-service-test--called (&rest body)
