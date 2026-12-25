@@ -71,6 +71,27 @@
      (:acp-notification (method . "_overlook/ask_settled")
                         (params (sessionId . "s") (requestId . ,id) (result . ,result))))))
 
+(ert-deftest overlook-session-host-leaves-a-killed-agent-dead ()
+  (let ((on overlook-session-host-mode)
+        (process (start-process "osh-agent" nil "sleep" "60"))
+        (asked 0))
+    (set-process-query-on-exit-flag process nil)
+    (unwind-protect
+        (with-temp-buffer
+          (overlook-session-host-mode 1)
+          (setq-local agent-shell--state
+                      `((:supports-session-list . t) (:session . ((:id . "s")))
+                        (:client . ((:process . ,process)))))
+          (cl-letf (((symbol-function 'acp-send-request)
+                     (lambda (&rest _) (setq asked (1+ asked)))))
+            (agent-shell--refresh-session-title)
+            (should (= asked 1))
+            (delete-process process)
+            (agent-shell--refresh-session-title)
+            (should (= asked 1))))
+      (delete-process process)
+      (overlook-session-host-mode (if on 1 -1)))))
+
 (ert-deftest overlook-session-host-takes-down-a-permission-answered-elsewhere ()
   (let* (answers
          (state (list (cons :client 'client)
