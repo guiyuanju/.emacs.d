@@ -45,10 +45,10 @@
   "The caller's environment, for the commands `overlook run' starts.")
 
 (defconst overlook-process-cli--private-variables
-  '("COURIER_ID" "TERM" "TERMCAP" "COLUMNS" "LINES" "INSIDE_EMACS")
+  '("OVERLOOK_AGENT" "COURIER_ID" "TERM" "TERMCAP" "COLUMNS" "LINES" "INSIDE_EMACS")
   "Variables of the caller's environment a program it starts does not get.
-COURIER_ID would let the program speak as the agent; the rest describe
-the caller's terminal.")
+OVERLOOK_AGENT, once COURIER_ID, would let the program speak as the
+agent; the rest describe the caller's terminal.")
 
 (defun overlook-process-cli--fail (code format-string &rest args)
   "Stop with exit CODE and the message FORMAT-STRING makes of ARGS."
