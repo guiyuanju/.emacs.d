@@ -43,6 +43,7 @@
 (require 'map)
 (require 'seq)
 
+(defvar agent-shell--state)
 (declare-function agent-shell--emit-event "agent-shell")
 (declare-function agent-shell--prompt-queue-process-next "agent-shell-prompt-queue")
 (declare-function agent-shell--send-permission-response "agent-shell")
@@ -150,6 +151,13 @@ or nil to have it run the shell's own command.")
         (agent-shell--emit-event :event 'turn-complete
                                  :data (list (cons :usage (map-elt state :usage))))
         (agent-shell--prompt-queue-process-next)))))
+
+;; The title is asked for when a turn ends, also when it ends because the
+;; agent was killed elsewhere; acp.el would start its program again to ask.
+
+(defun overlook-session-host--running-p (&rest _)
+  "Whether the program of the current shell's agent still runs."
+  (process-live-p (map-nested-elt agent-shell--state '(:client :process))))
 
 ;;; Questions answered elsewhere
 
@@ -266,7 +274,9 @@ They are not shown, and one waiting for you notifies."
     (agent-shell-experimental--on-session-push-request
      :after overlook-session-host--push-started)
     (agent-shell-experimental--on-session-push-end
-     :around overlook-session-host--push-ended))
+     :around overlook-session-host--push-ended)
+    (agent-shell--refresh-session-title
+     :before-while overlook-session-host--running-p))
   "Advice of `overlook-session-host-mode', each (FUNCTION HOW ADVICE).")
 
 ;;;###autoload
