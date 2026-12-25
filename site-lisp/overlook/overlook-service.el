@@ -99,10 +99,8 @@ It is `told' when the service has just been told it was.")
 ;;; Talking to the service
 
 (defun overlook-service-installed-p ()
-  "Non-nil when the installed overlook-sessiond runs agents by name.
-Those that do come with a courier command."
-  (when-let* ((program (executable-find overlook-session-host-program)))
-    (file-exists-p (expand-file-name "courier" (file-name-directory program)))))
+  "Non-nil when overlook-sessiond is installed."
+  (and (executable-find overlook-session-host-program) t))
 
 (defun overlook-service--read (text)
   "The JSON object TEXT, as an alist."
@@ -463,8 +461,8 @@ For `overlook-agent-shell-claude-accounts-function'."
                 (kind . ,(overlook-agent-get buffer 'agent))
                 (project . ,(or (overlook-service--project buffer) ""))
                 (id . ,(or (seq-some (lambda (entry)
-                                       (and (string-prefix-p "COURIER_ID=" entry)
-                                            (substring entry (length "COURIER_ID="))))
+                                       (and (string-match "\\`\\(?:OVERLOOK_AGENT\\|COURIER_ID\\)=" entry)
+                                            (substring entry (match-end 0))))
                                      (overlook-agent-get buffer 'environment))
                            ""))))))))
 
@@ -630,7 +628,7 @@ Called in the shell's buffer, by `overlook-session-host--wrap'."
                             (seq-difference
                              (mapcar (lambda (entry) (car (split-string entry "=")))
                                      (plist-get args :environment-variables))
-                             '("PATH" "COURIER_ID" "COURIER_SOCKET" "ANTHROPIC_API_KEY"
+                             '("PATH" "OVERLOOK_AGENT" "COURIER_ID" "ANTHROPIC_API_KEY"
                                "CLAUDE_CODE_EXECUTABLE" "CLAUDE_CODE_OAUTH_TOKEN"))))
                      ","))))))
 
@@ -800,7 +798,7 @@ TEXT defaults to the region.  NAME is read when there are several."
                              (when (use-region-p)
                                (buffer-substring-no-properties (region-beginning) (region-end)))))))
   (when (string-blank-p text) (user-error "Nothing to ask"))
-  (overlook-service-call "courier" `((args . ((args . ["send" ,name ,text]))))
+  (overlook-service-call "command" `((args . ((args . ["send" ,name ,text]))))
                          (lambda (_)
                            (setq overlook-service--asked name)
                            (overlook-service--show-asked))))

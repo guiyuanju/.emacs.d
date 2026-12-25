@@ -27,7 +27,7 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
                   (lambda (op args &rest _) (push (cons op (alist-get 'args args)) calls))))
          ,@body))))
 
-(ert-deftest overlook-service-is-installed-with-its-courier ()
+(ert-deftest overlook-service-is-installed-with-the-daemon ()
   (let* ((dir (make-temp-file "osv" t))
          (overlook-session-host-program (expand-file-name "overlook-sessiond" dir)))
     (unwind-protect
@@ -35,8 +35,6 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
           (should-not (overlook-service-installed-p))
           (with-temp-file overlook-session-host-program (insert "#!/bin/sh\n"))
           (set-file-modes overlook-session-host-program #o755)
-          (should-not (overlook-service-installed-p))
-          (make-symbolic-link "overlook-sessiond" (expand-file-name "courier" dir))
           (should (overlook-service-installed-p)))
       (delete-directory dir t))))
 
@@ -194,7 +192,7 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
                 ((symbol-function 'overlook-service-buffer) (lambda (_) (and opened buffer)))
                 ((symbol-function 'display-buffer) (lambda (buffer &rest _) (push buffer shown))))
         (overlook-service-ask "sage" "why?")
-        (should (equal calls '(("courier" (args . ["send" "sage" "why?"])))))
+        (should (equal calls '(("command" (args . ["send" "sage" "why?"])))))
         (should-not shown)
         (setq opened t)
         (overlook-service--show-asked)

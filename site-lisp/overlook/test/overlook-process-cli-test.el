@@ -175,13 +175,13 @@ Returns (CODE ID TEXT)."
 (ert-deftest overlook-process-cli-runs-in-the-callers-environment ()
   (overlook-process-cli-test--with
     (let ((overlook-process-cli-test--environment
-           (concat "PATH=" (getenv "PATH") "\0OVERLOOK_PROBE=from caller\0COURIER_ID=claude@x\0")))
+           (concat "PATH=" (getenv "PATH") "\0OVERLOOK_PROBE=from caller\0COURIER_ID=claude@x\0OVERLOOK_AGENT=claude@x\0")))
       (pcase-let ((`(,_ ,id ,_) (overlook-process-cli-test--call
                                  root "run" "--label" "env" "--"
-                                 "echo probe=$OVERLOOK_PROBE courier=${COURIER_ID:-none}")))
+                                 "echo probe=$OVERLOOK_PROBE agent=${OVERLOOK_AGENT:-none}${COURIER_ID:-none}")))
         (overlook-process-cli-test--finish (get-buffer id))
         (let ((text (nth 2 (overlook-process-cli-test--call root "capture" "env"))))
           (should (string-match-p "probe=from caller" text))
-          (should (string-match-p "courier=none" text)))))))
+          (should (string-match-p "agent=nonenone" text)))))))
 
 ;;; overlook-process-cli-test.el ends here

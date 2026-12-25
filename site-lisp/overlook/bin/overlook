@@ -19,8 +19,8 @@
 # wait and run --wait exit with the program's status instead, which may be any of
 # these: their output tells which ("finished with exit N", or "error: ...").
 # run starts the command with this shell's environment and folder.
-# The project is that of the agent $COURIER_ID, else the one holding the
-# current folder; the Emacs server is $COURIER_SOCKET, else the default.
+# The project is that of the agent $OVERLOOK_AGENT, else the one holding the
+# current folder.
 set -uo pipefail
 
 if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
@@ -32,8 +32,6 @@ encode() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
-socket=()
-[ -n "${COURIER_SOCKET:-}" ] && socket=(--socket-name "$COURIER_SOCKET")
 
 # This shell's exported variables, NUL separated, for the commands run starts.
 environment() {
@@ -47,7 +45,7 @@ build() {
   local env=""
   [ "$1" = run ] && env=$(environment | base64 | tr -d '\n')
   form="(progn (require 'overlook-process-cli) (overlook-process-cli \"$out\""
-  form="$form \"$(encode "${COURIER_ID:-}")\" \"$(encode "$PWD")\" \"$env\""
+  form="$form \"$(encode "${OVERLOOK_AGENT-${COURIER_ID:-}}")\" \"$(encode "$PWD")\" \"$env\""
   local arg
   for arg in "$@"; do form="$form \"$(encode "$arg")\""; done
   form="$form))"
@@ -57,7 +55,7 @@ build() {
 send() {
   : > "$out"
   local err
-  if ! err=$(emacsclient ${socket[@]+"${socket[@]}"} --eval "$form" 2>&1 > /dev/null); then
+  if ! err=$(emacsclient --eval "$form" 2>&1 > /dev/null); then
     case "$err" in
       *'*ERROR*'*) echo "error: Emacs could not run overlook: ${err#\*ERROR\*: }" >&2; exit 1 ;;
       *) echo "error: cannot reach Emacs: $err" >&2; exit 4 ;;

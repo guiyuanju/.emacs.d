@@ -318,9 +318,9 @@ the program's name; one running another command is refused rather than
 run over, as is a shell.  Exit status 2 is bad usage, 3 a program
 missing, ambiguous or its label taken, 4 Emacs out of reach; `wait`
 exits with the program's status instead and prints it.  The project is
-that of the agent `$COURIER_ID` names, else the open one holding the
+that of the agent `$OVERLOOK_AGENT` names, else the open one holding the
 current folder, else none.  `run` passes the caller's environment, less
-`COURIER_ID` and its terminal's variables, so a virtualenv or nvm
+`OVERLOOK_AGENT` and its terminal's variables, so a virtualenv or nvm
 shell runs the same programs.  Programs run through
 `overlook-process-run-function`: a comint compilation buffer, or with
 `overlook-process-ghostel-mode` an interactive ghostel-compile buffer.
@@ -340,8 +340,9 @@ not the command, so do not allow it without asking.
 ```
 
 `overlook-sessiond`, a daemon that is not part of this package, runs the
-agents, so they outlive Emacs, and gives them a `courier` command to
-message, spawn and monitor each other.  With `overlook-service-mode`
+agents, so they outlive Emacs, and gives them a command to message, spawn
+and monitor each other.  That is called `overlook` too: put its folder first
+on the PATH, and it leaves `run`, `ps` and the like to the one above.  With `overlook-service-mode`
 Emacs is its frontend.  On the dashboard:
 
 - A spawned agent opens in the project it works in.  Its row shows
