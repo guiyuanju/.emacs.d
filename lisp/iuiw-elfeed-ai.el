@@ -588,8 +588,7 @@ FULL is non-nil when TEXT is the article, nil when it is the feed content."
         (`(,feed . ,rest) (and rest (cons feed (string-join rest "#"))))))))
 
 (defun iuiw-elfeed-ai-digest-browse ()
-  "Open the article of the link at point in the system's default browser.
-Not `browse-url', which opens it in eww."
+  "Open the article of the link at point in the system's default browser."
   (interactive)
   (let* ((id (iuiw-elfeed-ai--link-id))
          (entry (and id (elfeed-db-get-entry id)))

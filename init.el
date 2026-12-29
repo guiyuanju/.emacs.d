@@ -241,21 +241,8 @@
 (use-package browse-url
   :ensure nil
   :custom
-  (browse-url-browser-function #'eww-browse-url)
-  (browse-url-secondary-browser-function #'browse-url-default-browser)
-  ;; eww 跑不了 JS：X、Instagram、YouTube 进右侧的会话，视频站和其他 JS 渲染的社交站直接交给系统浏览器。
-  (browse-url-handlers
-   `((,(rx "://" (? (+ (any "a-z0-9-")) ".") (or "x.com" "twitter.com") (or "/" eos))
-      . iuiw-x-browse-url)
-     (,(rx "://" (? (+ (any "a-z0-9-")) ".") "instagram.com" (or "/" eos))
-      . iuiw-instagram-browse-url)
-     (,(rx "://" (? (+ (any "a-z0-9-")) ".") (or "youtube.com" "youtu.be") (or "/" eos))
-      . iuiw-youtube-browse-url)
-     (,(rx "://" (? (+ (any "a-z0-9-")) ".")
-           (or "vimeo.com" "twitch.tv"
-               "bilibili.com" "facebook.com" "reddit.com")
-           (or "/" eos))
-      . browse-url-default-browser))))
+  (browse-url-browser-function #'browse-url-default-browser)
+  (browse-url-secondary-browser-function #'eww-browse-url))
 
 (use-package shr
   :ensure nil
@@ -1814,7 +1801,7 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   :init
   (global-sdkman-mode 1))
 
-;; 链接和评论页都走 browse-url，也就是 eww；evil-collection 带了它的按键，gr 刷新。
+;; 链接和评论页都走 browse-url，也就是系统浏览器；evil-collection 带了它的按键，gr 刷新。
 (use-package hackernews
   :commands hackernews)
 
