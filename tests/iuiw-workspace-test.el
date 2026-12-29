@@ -565,50 +565,6 @@ status: done
             (accept-process-output nil 0.05))
           (should-not (iuiw-workspace-overlook-mark)))))))
 
-(ert-deftest iuiw-workspace-finds-rewritten-remotes ()
-  (let* ((base (file-name-as-directory (make-temp-file "iuiw-rewrite-" t)))
-         (process-environment
-          (append '("GIT_CONFIG_GLOBAL=/dev/null" "GIT_AUTHOR_NAME=t" "GIT_AUTHOR_EMAIL=t@t"
-                    "GIT_COMMITTER_NAME=t" "GIT_COMMITTER_EMAIL=t@t")
-                  process-environment))
-         (git (lambda (dir &rest args)
-                (should (zerop (apply #'call-process "git" nil nil nil
-                                      "-C" (expand-file-name dir base) args)))))
-         (find (lambda ()
-                 (let ((found 'pending))
-                   (iuiw-workspace--find-rewrites
-                    (mapcar (lambda (dir) (expand-file-name dir base)) '("behind" "local"))
-                    (lambda (dirs) (setq found dirs)))
-                   (with-timeout (20 (ert-fail "Timed out"))
-                     (while (eq found 'pending) (accept-process-output nil 0.05)))
-                   (mapcar #'file-name-nondirectory found)))))
-    (unwind-protect
-        (progn
-          (funcall git "" "init" "-q" "--bare" "-b" "main" "origin")
-          (funcall git "" "init" "-q" "-b" "main" "source")
-          (funcall git "source" "remote" "add" "origin" (expand-file-name "origin" base))
-          (funcall git "source" "commit" "-q" "--allow-empty" "-m" "one")
-          (funcall git "source" "push" "-q" "origin" "main")
-          (dolist (dir '("behind" "local"))
-            (funcall git "" "clone" "-q" "origin" dir))
-          (funcall git "local" "commit" "-q" "--allow-empty" "-m" "mine")
-          ;; An ordinary new commit is no rewrite, even with local commits.
-          (funcall git "source" "commit" "-q" "--allow-empty" "-m" "two")
-          (funcall git "source" "push" "-q" "origin" "main")
-          (should-not (funcall find))
-          (funcall git "source" "commit" "-q" "--amend" "--allow-empty" "-m" "changed")
-          (funcall git "source" "push" "-qf" "origin" "main")
-          ;; Neither clone has taken "two", which is what was rewritten.
-          (should-not (funcall find))
-          (funcall git "source" "checkout" "-q" "--orphan" "fresh")
-          (funcall git "source" "commit" "-q" "--allow-empty" "-m" "fresh")
-          (funcall git "source" "push" "-qf" "origin" "fresh:main")
-          (should (equal (funcall find) '("behind" "local")))
-          ;; Found again until the clone moves over.
-          (funcall git "behind" "pull" "-q" "--rebase" "--autostash")
-          (should (equal (funcall find) '("local"))))
-      (delete-directory base t))))
-
 (ert-deftest iuiw-workspace-sync-save-excludes-code-repos ()
   (iuiw-workspace-test--with-workspace
     (let ((default-directory iuiw-workspace-directory) checked)

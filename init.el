@@ -1024,8 +1024,6 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   ;; 位置固定的 repo 不软链进项目文件夹，在这里指给项目。
   (iuiw-workspace-project-roots '(("emacs" . "~/.emacs.d/")))
   :config
-  ;; 同步到新配置要重启才生效，所以启动时也查一次。
-  (add-hook 'elpaca-after-init-hook #'iuiw-workspace-check-rewrites)
   (iuiw-workspace-dashboard-mode 1))
 
 ;; 临时项目：重启后不恢复它的 tab，看板上就消失。
