@@ -9,6 +9,7 @@
 (require 'cl-lib)
 (require 'agent-shell)
 
+(declare-function overlook-account-name "overlook-model" (account))
 (declare-function overlook-agent-shell-claude-account-identity "overlook-agent-shell" (account))
 (declare-function overlook-agent-project "overlook-agent")
 (declare-function overlook-agent-show "overlook-agent")
@@ -81,7 +82,8 @@ candidates: ›, /, │."
                                     nil nil #'equal)))))
     (when account
       (setf (alist-get :buffer-name model)
-            (concat (alist-get :buffer-name model) " @" account)))
+            (concat (alist-get :buffer-name model) " "
+                    (substring-no-properties (overlook-account-name account)))))
     model))
 
 (advice-add 'agent-shell--make-header-model :filter-return
