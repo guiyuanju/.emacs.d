@@ -66,4 +66,82 @@
     (should-not (iuiw-agent-ui--refuse-asking "show" nil payload nil)))
   (should-not (iuiw-agent-ui--refuse-asking "get" "x" nil nil)))
 
+;;; Height
+
+(defmacro iuiw-agent-ui-test--with-canvas (&rest body)
+  "Run BODY with a session shown, its canvas of 5 lines below it.
+SESSION is its buffer, NAME its canvas.  A batch Emacs runs no window
+change functions, so the canvas is synced where Emacs would."
+  (declare (indent 0))
+  `(let ((agent-ui-persist-directory nil)
+         (agent-ui-pane-min-lines 3)
+         (iuiw-agent-ui-share nil)
+         (session (generate-new-buffer "session")))
+     (iuiw-agent-ui-setup)
+     (cl-letf (((symbol-function 'agent-ui--sessions) (lambda () (list session))))
+       (unwind-protect
+           (let ((name (agent-ui-session-name session)))
+             (delete-other-windows)
+             (switch-to-buffer session)
+             (cl-flet* ((area () (window-next-sibling (get-buffer-window session)))
+                        (height () (window-total-height (area)))
+                        (drag (lines) (window-resize (area) lines) (agent-ui--pane-sync))
+                        (grow (id)
+                          (agent-ui-show (list :id id :type "text" :text "1\n2\n3\n4\n5")
+                                         :canvas name)
+                          (agent-ui--pane-sync)
+                          (agent-ui--pane-fit-soon session)
+                          (agent-ui--pane-fit-now)))
+               (ignore #'drag)
+               (grow "a")
+               (should (agent-ui--pane-cells (selected-frame) session))
+               ,@body))
+         (mapc #'kill-buffer (agent-ui-session-canvases session))
+         (kill-buffer session)
+         (delete-other-windows)))))
+
+(ert-deftest iuiw-agent-ui-test-height-follows-content-until-set ()
+  (iuiw-agent-ui-test--with-canvas
+    (let ((before (height)))
+      (grow "b")
+      (should (> (height) before))
+      (should-not iuiw-agent-ui-share))))
+
+(ert-deftest iuiw-agent-ui-test-keeps-height-set-by-hand ()
+  (iuiw-agent-ui-test--with-canvas
+    (dolist (lines '(4 -5))
+      (let ((wanted (+ (height) lines)))
+        (drag lines)
+        (should (= (height) wanted))
+        (grow (format "c%d" lines))
+        (should (= (height) wanted))
+        ;; Laid out anew.
+        (agent-ui--pane-detach (selected-frame) session)
+        (agent-ui--pane-sync)
+        (agent-ui--pane-fit-now)
+        (should (= (height) wanted))))))
+
+(ert-deftest iuiw-agent-ui-test-other-window-changes-are-not-by-hand ()
+  (iuiw-agent-ui-test--with-canvas
+    (drag 4)
+    (let ((share iuiw-agent-ui-share)
+          (wanted (height))
+          (popup (split-window (frame-root-window) -6 'below)))
+      (should share)
+      (agent-ui--pane-sync)
+      (should (= iuiw-agent-ui-share share))
+      (delete-window popup)
+      (agent-ui--pane-sync)
+      (should (= iuiw-agent-ui-share share))
+      (should (= (height) wanted)))))
+
+(ert-deftest iuiw-agent-ui-test-auto-height-again ()
+  (iuiw-agent-ui-test--with-canvas
+    (let ((before (height)))
+      (drag 5)
+      (iuiw-agent-ui-auto-height)
+      (agent-ui--pane-fit-now)
+      (should (= (height) before))
+      (should-not iuiw-agent-ui-share))))
+
 ;;; iuiw-agent-ui-test.el ends here

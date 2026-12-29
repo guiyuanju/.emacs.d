@@ -1,4 +1,4 @@
-;;; iuiw-agent-ui.el --- Tall images sliced, questions refused on the Agent UI canvas -*- lexical-binding: t; -*-
+;;; iuiw-agent-ui.el --- Tall images sliced, height kept, questions refused on the Agent UI canvas -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 ;; Emacs 把一张图当成一行，比窗口高的图滚动时会整行跳过，看不全。这里把画布上的
@@ -10,12 +10,18 @@
 ;;
 ;; 画布只显示，不提问：agent 自己的提问工具在 agent-shell 里有界面，手机上也能答。
 ;; 命令和 MCP 工具都经过 `agent-ui-do'，在那里拒绝，已经在跑的 session 也管得到。
+;;
+;; 画布的高度 agent-ui 按内容算，内容一变就重设。手动调过之后改用调出来的高度，
+;; 按占窗格的比例记，所有 session 共用；`iuiw-agent-ui-auto-height' 恢复自动。
+;; 没有「用户拖了边框」的事件，所以比较：窗格大小没变、画布高度却不是上次
+;; 留下的，就是手动调的。
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'agent-ui)
 (require 'agent-ui-canvas)
+(require 'agent-ui-pane)
 (require 'agent-ui-panel)
 (require 'agent-ui-request)
 
@@ -154,8 +160,80 @@ Not its children's: a panel measures theirs whole."
     (agent-ui--fail "%s: the canvas only shows here, it asks nothing (%s).  \
 Ask with your own tool for asking the user (AskUserQuestion or the like), or in your reply" op what)))
 
+;;; Height
+
+(defvar iuiw-agent-ui-share nil
+  "The share of its session's pane the canvas takes, as last set by hand.
+Nil until then: as high as what it shows needs.")
+
+(defvar-local iuiw-agent-ui--left nil
+  "In a session: its canvas's (AREA PANE-WIDTH PANE-HEIGHT HEIGHT) when last fitted.
+AREA is the window or group of windows it is in; the sizes are pixels.")
+(put 'iuiw-agent-ui--left 'permanent-local t)
+
+(defvar iuiw-agent-ui--sizing nil
+  "Non-nil while `agent-ui-pane-full' stands for `iuiw-agent-ui-share'.")
+
+(defun iuiw-agent-ui--geometry (window session)
+  "The canvas of SESSION below WINDOW, as in `iuiw-agent-ui--left', or nil."
+  (when-let* ((area (window-next-sibling window))
+              (cells (agent-ui--pane-cells (window-frame window) session))
+              ((agent-ui--pane-in-place-p window cells)))
+    (let ((height (window-pixel-height area)))
+      (list area (window-pixel-width window)
+            (+ (window-pixel-height window) height) height))))
+
+(defun iuiw-agent-ui--note-height (window session)
+  "Keep the height of SESSION's canvas below WINDOW if it was set by hand."
+  (when-let* ((left (buffer-local-value 'iuiw-agent-ui--left session))
+              (now (iuiw-agent-ui--geometry window session))
+              ((equal (take 3 left) (take 3 now)))
+              ((/= (nth 3 left) (nth 3 now))))
+    (setq iuiw-agent-ui-share (/ (float (nth 3 now)) (nth 2 now)))))
+
+(defun iuiw-agent-ui--sized (session function)
+  "Call FUNCTION, SESSION's canvas taking all of `iuiw-agent-ui-share' in it."
+  (if (or (null iuiw-agent-ui-share)
+          (buffer-local-value 'agent-ui-pane-full session))
+      (funcall function)
+    ;; Its local value, if it has one, is bound only from inside it.
+    (with-current-buffer session
+      (let ((iuiw-agent-ui--sizing t)
+            (agent-ui-pane-full t))
+        (funcall function)))))
+
+(defun iuiw-agent-ui--share-a (share &optional session)
+  "The height set by hand in place of SHARE's for SESSION, unless it is full."
+  (if (and iuiw-agent-ui-share
+           (or iuiw-agent-ui--sizing
+               (not (and session (buffer-local-value 'agent-ui-pane-full session)))))
+      iuiw-agent-ui-share
+    (funcall share session)))
+
+(defun iuiw-agent-ui--attach-a (attach window views)
+  "ATTACH VIEWS to WINDOW, as high as was set by hand."
+  (iuiw-agent-ui--sized (window-buffer window) (lambda () (funcall attach window views))))
+
+(defun iuiw-agent-ui--fit-a (fit window session)
+  "FIT SESSION's canvas below WINDOW to the height set by hand, if any."
+  (unless (buffer-local-value 'agent-ui-pane-full session)
+    (iuiw-agent-ui--note-height window session))
+  (prog1 (iuiw-agent-ui--sized session (lambda () (funcall fit window session)))
+    (let ((left (iuiw-agent-ui--geometry window session)))
+      (with-current-buffer session (setq iuiw-agent-ui--left left)))))
+
+(defun iuiw-agent-ui-auto-height ()
+  "Forget the canvas height set by hand: as high as what it shows needs again."
+  (interactive)
+  (setq iuiw-agent-ui-share nil)
+  (dolist (session (agent-ui--pane-sessions))
+    (agent-ui--pane-fit-soon session)))
+
 (defun iuiw-agent-ui-setup ()
-  "Slice tall images on every canvas, and let none ask the user."
+  "Slice tall images, keep the height set by hand, let no canvas ask the user."
+  (advice-add 'agent-ui--pane-share :around #'iuiw-agent-ui--share-a)
+  (advice-add 'agent-ui--pane-attach :around #'iuiw-agent-ui--attach-a)
+  (advice-add 'agent-ui--pane-fit :around #'iuiw-agent-ui--fit-a)
   (advice-add 'agent-ui-do :before #'iuiw-agent-ui--refuse-asking)
   (advice-add 'agent-ui--draw-here-1 :around #'iuiw-agent-ui--draw-a)
   (advice-add 'agent-ui-render :around #'iuiw-agent-ui--render-a))
