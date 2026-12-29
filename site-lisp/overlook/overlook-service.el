@@ -744,15 +744,28 @@ Interactively it is the agent at point, or the current one."
     (`(saved . ,saved)
      (when-let* ((id (alist-get 'courier saved)))
        (seq-some (lambda (persona)
-                   (string-match-p (format "\\`%s\\(-[0-9]+\\)?\\'"
+                   (string-match-p (format "\\`%s\\(@.+\\)?\\(-[0-9]+\\)?\\'"
                                            (regexp-quote (alist-get 'name persona)))
                                    id))
                  (alist-get 'personas overlook-service--view))))))
 
 (defun overlook-service--start-persona (name &optional engine)
-  "Start persona NAME, on ENGINE if non-nil; it opens when the service says so."
-  (overlook-service-call "spawn" `((args . ((persona . ,name) (agent . ,(or engine "")))))
-                         (lambda (value) (message "Started %s" (alist-get 'id value)))))
+  "Start persona NAME, on ENGINE if non-nil; it opens when the service says so.
+Ask for the project of one that runs per project."
+  (let ((start (lambda (project)
+                 (overlook-service-call
+                  "spawn" `((args . ((persona . ,name) (agent . ,(or engine "")) (project . ,project))))
+                  (lambda (value) (message "Started %s" (alist-get 'id value))))))
+        (persona (seq-find (lambda (it) (equal (alist-get 'name it) name))
+                           (alist-get 'personas overlook-service--view)))
+        (here (overlook-service--project (current-buffer))))
+    (if (eq (alist-get 'perProject persona) t)
+        (overlook-service-call
+         "projects" nil
+         (lambda (projects)
+           (funcall start (completing-read (format "Start %s for project: " name)
+                                           (mapcar (lambda (p) (alist-get 'id p)) projects) nil t nil nil here))))
+      (funcall start ""))))
 
 (defun overlook-service--show-asked ()
   "Show the persona asked last, once it has a buffer."
