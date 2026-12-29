@@ -163,6 +163,7 @@ An error is shown as a message."
   "What the user is told of RELEASE, or nil."
   (let-alist release
     (cond ((equal .phase "cancelled") nil)
+          ((and .taken (not .problem)) (format "%s went on with %s; its agents here are stopped" .taken .project))
           ((and .ended .problem) (format "Not all of %s is released: %s" .project .problem))
           (.ended (format "Released %s" .project))
           (.problem (format "%s is not pushed yet: %s" .project .problem))
@@ -194,6 +195,19 @@ With prefix argument CANCEL, stay after all."
                                   (mapcar (lambda (p) (alist-get 'id p)) projects) nil t nil nil here)))
          (overlook-service-call (if cancel "cancel-release" "release")
                                 `((args . ((project . ,id))))))))))
+
+(defun overlook-service-takeover (again)
+  "Go on here with a project another Mac released, with a new agent.
+With prefix argument AGAIN, even if some Mac went on with it already."
+  (interactive "P")
+  (let ((here (overlook-service--project (current-buffer))))
+    (overlook-service-call
+     "projects" nil
+     (lambda (projects)
+       (let ((id (completing-read "Go on with project: " (mapcar (lambda (p) (alist-get 'id p)) projects) nil nil nil nil here)))
+         (message "Fetching %s…" id)
+         (overlook-service-call "takeover" `((args . ((project . ,id) (again . ,(if again t :false)))))
+                                (lambda (it) (message "%s goes on with %s as %s left it" (alist-get 'id it) id (alist-get 'mac it)))))))))
 
 (defun overlook-service--draw (sessions)
   "Draw what the agents of SESSIONS show, those that have a buffer."
