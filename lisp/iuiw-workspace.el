@@ -755,7 +755,80 @@ repo with the fix as an unsent task."
      (append (mapcan #'iuiw-workspace--sync-steps workspace-repos)
              (mapcar (lambda (dir) (list dir "pull" "--rebase" "--autostash")) pulls))
      (format "Synced %s" (mapconcat #'abbreviate-file-name repos ", "))
-     #'iuiw-workspace--sync-failed)))
+     #'iuiw-workspace--sync-failed)
+    (iuiw-workspace-check-rewrites)))
+
+;;; Rewritten remotes
+
+(defcustom iuiw-workspace-rewrite-url-regexp "github\\.com[:/]guiyuanju/"
+  "Remotes that `iuiw-workspace-check-rewrites' looks at."
+  :type 'regexp
+  :group 'iuiw-workspace)
+
+;; fork-point 从 reflog 找出本地分支当初基于的远端提交；它不在现在的远端历史里，就是被改写过。
+(defconst iuiw-workspace--rewrite-script
+  "for dir; do
+  (cd \"$dir\" && git fetch -q || exit
+   fork=$(git merge-base --fork-point '@{u}' HEAD) || exit
+   git merge-base --is-ancestor \"$fork\" '@{u}' || printf '%s\\n' \"$dir\"
+  ) 2>/dev/null &
+done
+wait"
+  "Shell script printing those of its arguments whose upstream was rewritten.")
+
+(defun iuiw-workspace--rewrite-candidates ()
+  "Clones in project folders whose remote is worth checking for a rewrite."
+  (seq-filter
+   (lambda (dir)
+     (string-match-p iuiw-workspace-rewrite-url-regexp
+                     (or (car (ignore-errors
+                                (process-lines "git" "-C" dir "config" "remote.origin.url")))
+                         "")))
+   (mapcar #'file-name-directory
+           (file-expand-wildcards
+            (expand-file-name "*/projects/*/*/.git" (iuiw-workspace--base))))))
+
+(defun iuiw-workspace--find-rewrites (dirs callback)
+  "Fetch DIRS, then call CALLBACK with those whose upstream was rewritten."
+  (let ((process-environment (cons "GIT_TERMINAL_PROMPT=0" process-environment))
+        (output (generate-new-buffer " *iuiw-workspace-rewrites*")))
+    (make-process
+     :name "iuiw-workspace-rewrites" :buffer output :noquery t :connection-type 'pipe
+     :command (append (list "sh" "-c" iuiw-workspace--rewrite-script "sh") dirs)
+     :sentinel (lambda (process _event)
+                 (when (memq (process-status process) '(exit signal))
+                   (let ((found (with-current-buffer output
+                                  (split-string (buffer-string) "\n" t))))
+                     (kill-buffer output)
+                     (funcall callback (sort found #'string<))))))))
+
+(defun iuiw-workspace--offer-rewrites (dirs)
+  "Offer to move DIRS, whose upstream was rewritten, onto the new history."
+  (when (and dirs
+             (y-or-n-p (format "Remote history was rewritten in %s.  Move to it, keeping local work? "
+                               (mapconcat #'abbreviate-file-name dirs ", "))))
+    (require 'magit-process)
+    ;; 没有本地提交时等于 fetch 加 reset；有的话只把它们接到新历史上。
+    (iuiw-workspace--git-chain
+     (mapcar (lambda (dir) (list dir "pull" "--rebase" "--autostash")) dirs)
+     "Moved to the rewritten history"
+     (lambda (failures)
+       (message "Still on the old history, finish by hand and don't push: %s"
+                (mapconcat (lambda (failure) (abbreviate-file-name (car failure)))
+                           failures ", "))))))
+
+(defun iuiw-workspace-check-rewrites ()
+  "Fetch the projects' clones and offer to follow rewritten remotes.
+The workspace repos and `iuiw-workspace-pull-repos' need no check:
+`iuiw-workspace-sync' pulls them with rebase, which follows a rewrite."
+  (interactive)
+  (when-let* ((dirs (iuiw-workspace--rewrite-candidates)))
+    (iuiw-workspace--find-rewrites
+     dirs
+     (lambda (found)
+       (when found
+         ;; 等停手再问，免得正在打的字被当成回答。
+         (run-with-idle-timer 2 nil #'iuiw-workspace--offer-rewrites found))))))
 
 ;;; Sync reminder
 

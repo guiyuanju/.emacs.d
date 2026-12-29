@@ -137,7 +137,8 @@ Then call CALLBACK with an error message, or nil on success."
       (iuiw-sync--git
        `(("add" "-A")
          (:try "commit" "-q" "-m" ,(iuiw-sync--commit-message))
-         ("pull" "-q" "--no-rebase" "--no-edit" "-X" "theirs")
+         ;; rebase 时 ours 是远端。远端历史被改写后，merge 会把旧历史推回去，rebase 不会。
+         ("pull" "-q" "--rebase" "-X" "ours")
          ("push" "-q"))
        (lambda (err)
          (setq iuiw-sync--running nil
