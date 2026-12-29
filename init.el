@@ -1298,6 +1298,13 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (general-def :states 'normal :keymaps 'iuiw-playground-mode-map
     "RET" #'iuiw-playground-run))
 
+;; prettier 没有全局安装，`SPC c f' 在 JSON 里改用内置的格式化。
+(use-package json-ts-mode
+  :ensure nil
+  :defer t
+  :bind (:map json-ts-mode-map
+              ([remap apheleia-format-buffer] . json-pretty-print-buffer)))
+
 (use-package yasnippet
   :hook (eglot-managed-mode . yas-minor-mode))
 
