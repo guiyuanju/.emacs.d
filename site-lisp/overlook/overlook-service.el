@@ -35,6 +35,8 @@
 ;;   uses, ends it.
 ;; - The service keeps the conversations to resume and knows which turns
 ;;   you have seen, so every frontend shows the same.
+;; - What an agent shows beside its conversation comes from the service
+;;   too; see overlook-canvas.el.
 ;; - The dashboard marks who spawned an agent and the messages waiting
 ;;   for it, and has a Personas section.
 ;;
@@ -45,6 +47,7 @@
 
 (require 'overlook-agent)
 (require 'overlook-agent-shell)
+(require 'overlook-canvas)
 (require 'overlook-session-host)
 
 (declare-function overlook-usage-scan "overlook-usage" ())
@@ -153,18 +156,29 @@ It starts one again that disappears without saying so."
 
 (defun overlook-service--read-lines (process lines)
   "Take LINES that the service wrote on PROCESS."
-  (let (view)
+  (let (view canvases)
     (dolist (line lines)
-      (let ((message (overlook-service--read line)))
+      (let ((message (if (overlook-canvas-line-p line)
+                         (progn (cl-pushnew (overlook-canvas-take line) canvases :test #'equal) nil)
+                       (overlook-service--read line))))
         (when-let* ((value (alist-get 'value message)))
           (setq view value))
         (when-let* ((call (alist-get 'call message)))
           ;; Out of the filter, where quitting is off.
           (run-at-time 0 nil #'overlook-service--called process call))))
+    ;; Out of the filter, and once for all that came together.
+    (when canvases
+      (run-at-time 0 nil #'overlook-service--draw canvases))
     ;; Only the last matters: each says everything.
     (when view
       (setq overlook-service--view view)
       (run-at-time 0 nil #'overlook-service--sync))))
+
+(defun overlook-service--draw (sessions)
+  "Draw what the agents of SESSIONS show, those that have a buffer."
+  (dolist (buffer (overlook-agent-buffers))
+    (when-let* ((session (car (member (overlook-service--session buffer) sessions))))
+      (overlook-canvas-draw buffer session))))
 
 (defun overlook-service--connect ()
   "Follow the service, trying again while it is away."
@@ -185,7 +199,8 @@ It starts one again that disappears without saying so."
                (setq rest (car (last lines)))
                (overlook-service--read-lines process (butlast lines)))))
           (overlook-service--write
-           process `((op . "team") (args . ((name . "Emacs") (pid . ,(emacs-pid)) (shows . t)))))
+           process `((op . "team") (args . ((name . "Emacs") (pid . ,(emacs-pid)) (shows . t)
+                                           ,@(and (overlook-canvas-available-p) '((canvas . t)))))))
           (overlook-service--tell-frontend))
       (overlook-service--retry))))
 
@@ -480,7 +495,8 @@ For `overlook-agent-shell-claude-accounts-function'."
             (overlook-service--sync-account buffer agent)
             (overlook-service--sync-persona buffer agent)
             (overlook-service--sync-seen buffer agent)
-            (overlook-service--sync-draft buffer agent))
+            (overlook-service--sync-draft buffer agent)
+            (overlook-canvas-draw buffer session))
            ((or (not overlook-service--opening) (gethash session overlook-service--known)))
            (t
             (puthash session t overlook-service--known)
@@ -932,6 +948,7 @@ TEXT defaults to the region.  NAME is read when there are several."
       (progn
         (overlook-session-host-mode 1)
         (setq overlook-usage-source-function #'overlook-service--usage)
+        (overlook-canvas-setup t)
         (advice-add 'overlook-agent-kill :before #'overlook-service--end)
         (advice-add 'overlook-agent-close :around #'overlook-service--close)
         (advice-add 'overlook-agent-forget :before #'overlook-service--forget)
@@ -945,6 +962,7 @@ TEXT defaults to the region.  NAME is read when there are several."
           (with-current-buffer buffer (overlook-service--watch-kill)))
         (overlook-service--connect))
     (setq overlook-usage-source-function nil)
+    (overlook-canvas-setup nil)
     (advice-remove 'overlook-agent-kill #'overlook-service--end)
     (advice-remove 'overlook-agent-close #'overlook-service--close)
     (advice-remove 'overlook-agent-forget #'overlook-service--forget)

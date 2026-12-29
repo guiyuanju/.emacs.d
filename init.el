@@ -1628,17 +1628,21 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (add-hook 'agent-shell-markdown-render-functions #'iuiw-agent-shell-d2-render)
   (setq agent-shell-system-prompt iuiw-agent-shell-d2-system-prompt))
 
-;; agent 在 session 窗口底部的画布上显示进度、表格、图表和提问；给 agent 的提示词追加在 d2 那段之后。
-;; 包要带上 bin/、skills/、assets/：agent 靠 bin/agent-ui 经 emacsclient 画图。
+;; agent 在 session 窗口底部的画布上显示进度、表格、图表。agent 用 `overlook ui' 交给 overlook 服务，
+;; 服务发给各个前端，这个包在 Emacs 里画，所以不再由它告诉 agent 怎么画，也不装它的 MCP 工具；
+;; 以前开的 session 还在用它自己的命令（bin/agent-ui 经 emacsclient），包要带上 bin/、skills/、assets/。
 (use-package agent-ui
   :ensure (:host github :repo "smyrgeorge/agent-ui"
            :files (:defaults "bin" "skills" "assets"))
   :after agent-shell
   :demand t
+  :custom
+  (agent-ui-system-prompt nil)
+  (agent-ui-mcp nil)
   :config
   (agent-ui-mode 1))
 
-;; 画布上的高图切成一行一条，能逐行滚动看全。
+;; 画布上的高图切成一行一条，能逐行滚动看全；画布不向用户提问。
 (use-package iuiw-agent-ui
   :ensure nil
   :after agent-ui

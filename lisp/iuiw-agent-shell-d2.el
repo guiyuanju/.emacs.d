@@ -6,8 +6,8 @@
 ;;
 ;; 用 d2 不用 mermaid：mermaid 只能靠浏览器排版（mmdc 要拉起 headless Chrome），
 ;; d2 是原生程序，几毫秒出 SVG，文字是普通 <text>，Emacs 的 librsvg 画得出来。
-;; 所以同时在系统提示里让 agent 画图用 d2。agent-ui 的提示词接在后面，要 agent 把图画到
-;; 画布上（graph、mermaid），并声明优先于其他画图的指引，所以这里明确盖过它：静态的图留在回复里。
+;; 所以同时在系统提示里让 agent 画图用 d2。画布（`overlook ui'）也有 graph，那是给会变化的
+;; 结构用的，所以这里说明静态的图留在回复里。
 
 ;;; Code:
 
@@ -34,9 +34,8 @@
   "To draw a diagram, write it in D2 (d2lang.com) in a ```d2 fenced block,
 never Mermaid.  The client renders d2 blocks as images.
 Static diagrams (architecture, flows, relations) stay in your reply as d2,
-not on the Agent UI canvas; this overrides Agent UI's guidance on diagrams.
-Use the canvas for what changes as you work, for data (tables, charts,
-figures) and for questions."
+not on the canvas (overlook ui).  Use the canvas for what changes as you
+work and for data (tables, charts, figures)."
   "Tells the agent to draw diagrams in d2.")
 
 (defvar iuiw-agent-shell-d2--cache (make-hash-table :test #'equal)

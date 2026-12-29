@@ -205,6 +205,7 @@ turn on.
 | `overlook-markers` | folders of several repos as one project |
 | `overlook-usage` (+ `-deepseek`) | plan usage and balances |
 | `overlook-service` | agents run, named, saved and connected by a separate daemon, `overlook-sessiond`; personas |
+| `overlook-canvas` | what those agents show beside their sessions, drawn with [agent-ui](https://github.com/smyrgeorge/agent-ui) if it is there |
 | `overlook-agent-update`, `overlook-agent-rules` | keeping agent CLIs and their rules up to date |
 | `overlook-process` (+ `-ghostel`) | the compilations and [ghostel](https://github.com/dakra/ghostel) terminals running in each project |
 
@@ -353,6 +354,8 @@ Emacs is its frontend.  On the dashboard:
   `overlook-service-ask` sends one a question and shows it.
 - Agents that ended and turns not looked at yet are the daemon's to know, so
   each of its frontends, such as its page for a phone, shows the same.
+- What an agent shows with `overlook ui`, such as its plan, progress or
+  tables, appears below its session, if the package agent-ui is installed.
 
 ### Keeping the agents up to date
 

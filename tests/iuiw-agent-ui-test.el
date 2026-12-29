@@ -53,4 +53,17 @@
     (dolist (line lines)
       (should (= (agent-ui-panel--pixels line 10) 200)))))
 
+(ert-deftest iuiw-agent-ui-test-refuses-to-ask ()
+  (dolist (payload '((:type "choice" :options ["a"])
+                     (:type "steps" :steps ["a"] :approve t)
+                     (:type "table" :columns ["a"] :select "one")
+                     (:type "panel" :children ((:type "text" :text "a") (:type "confirm")))
+                     (:type "panel" :children [(:type "form")])))
+    (should-error (iuiw-agent-ui--refuse-asking "show" nil payload nil) :type 'agent-ui-error))
+  (should-error (iuiw-agent-ui--refuse-asking "update" "plan" '(:approve t) nil) :type 'agent-ui-error)
+  (dolist (payload '(nil (:type "steps" :steps ["a"] :approve :false)
+                         (:type "panel" :children ((:type "text" :text "a")))))
+    (should-not (iuiw-agent-ui--refuse-asking "show" nil payload nil)))
+  (should-not (iuiw-agent-ui--refuse-asking "get" "x" nil nil)))
+
 ;;; iuiw-agent-ui-test.el ends here

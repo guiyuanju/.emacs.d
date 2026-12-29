@@ -1,4 +1,4 @@
-;;; iuiw-agent-ui.el --- Slice tall images on the Agent UI canvas -*- lexical-binding: t; -*-
+;;; iuiw-agent-ui.el --- Tall images sliced, questions refused on the Agent UI canvas -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 ;; Emacs 把一张图当成一行，比窗口高的图滚动时会整行跳过，看不全。这里把画布上的
@@ -7,6 +7,9 @@
 ;;
 ;; 切在组件画成文本之后、写进画布之前：画布按行比较来增量重画，两次画的行一致
 ;; 才能对上。快照、PDF 直接调用 `agent-ui-render'，不切。
+;;
+;; 画布只显示，不提问：agent 自己的提问工具在 agent-shell 里有界面，手机上也能答。
+;; 命令和 MCP 工具都经过 `agent-ui-do'，在那里拒绝，已经在跑的 session 也管得到。
 
 ;;; Code:
 
@@ -14,6 +17,7 @@
 (require 'agent-ui)
 (require 'agent-ui-canvas)
 (require 'agent-ui-panel)
+(require 'agent-ui-request)
 
 (defcustom iuiw-agent-ui-slice-rows 6
   "Slice images on the canvas taller than this many text lines."
@@ -128,8 +132,31 @@ Not its children's: a panel measures theirs whole."
        ctx)
     (funcall render component ctx)))
 
+(defconst iuiw-agent-ui--asking-types '("choice" "compare" "confirm" "form" "rank" "slider")
+  "The types of components that ask the user something.")
+
+(defconst iuiw-agent-ui--asking-properties '(:approve :accept :select)
+  "The properties that make other components ask the user something.")
+
+(defun iuiw-agent-ui--asks (component)
+  "What in COMPONENT, or a change to one, asks the user something, or nil."
+  (when (plistp component)
+    (or (car (member (plist-get component :type) iuiw-agent-ui--asking-types))
+        (cl-loop for property in iuiw-agent-ui--asking-properties
+                 unless (memq (plist-get component property) '(nil :false))
+                 return (substring (symbol-name property) 1))
+        (seq-some #'iuiw-agent-ui--asks (plist-get component :children)))))
+
+(defun iuiw-agent-ui--refuse-asking (op _id payload _canvas)
+  "Signal an error if OP with PAYLOAD would ask the user something."
+  (when-let* (((member op '("show" "update" "append")))
+              (what (iuiw-agent-ui--asks payload)))
+    (agent-ui--fail "%s: the canvas only shows here, it asks nothing (%s).  \
+Ask with your own tool for asking the user (AskUserQuestion or the like), or in your reply" op what)))
+
 (defun iuiw-agent-ui-setup ()
-  "Slice tall images on every canvas."
+  "Slice tall images on every canvas, and let none ask the user."
+  (advice-add 'agent-ui-do :before #'iuiw-agent-ui--refuse-asking)
   (advice-add 'agent-ui--draw-here-1 :around #'iuiw-agent-ui--draw-a)
   (advice-add 'agent-ui-render :around #'iuiw-agent-ui--render-a))
 
