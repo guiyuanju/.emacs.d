@@ -59,7 +59,15 @@ BODY sees the `calls' made to the service, latest first, and the `project'."
     (overlook-service--sync-account buffer (car (overlook-service--agents)))
     (should (equal overlook-agent-shell--claude-account "home"))
     (overlook-service--accounts "login")
-    (should (equal calls '(("account" (kind . "claude") (name . "login")))))))
+    (should (equal calls '(("account" (kind . "claude") (name . "login")))))
+    ;; Its own login goes by its address.
+    (push '(accounts (claude (current . "login") (names "login" "home") (login . "me@x"))) overlook-service--view)
+    (should (equal (overlook-service--accounts) '("me@x" "me@x" "home")))
+    (overlook-service--sync-account buffer '((kind . "claude") (account . "login")))
+    (should (equal overlook-agent-shell--claude-account "me@x"))
+    (let ((overlook-agent-shell-claude-accounts-function #'overlook-service--accounts))
+      (should (equal (overlook-agent-shell-claude-account-identity "me@x") "me@x"))
+      (should-not (overlook-agent-shell--other-account "me@x")))))
 
 (ert-deftest overlook-service-is-not-told-of-the-project-for-orphans ()
   (overlook-service-test--agent '((id . "a"))

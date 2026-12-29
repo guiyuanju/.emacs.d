@@ -533,7 +533,9 @@ The token of one only known elsewhere is the symbol `elsewhere'."
 (defun overlook-agent-shell-claude-account-identity (account)
   "Return the identity behind Claude authentication entry ACCOUNT."
   (let ((entry (assoc account (overlook-agent-shell-claude-accounts))))
-    (if (and entry (not (cdr entry)))
+    (if (and entry (not (cdr entry))
+             ;; Who has the accounts elsewhere calls this one by its address, if it knows that.
+             (not (and (overlook-agent-shell--claude-elsewhere) (string-search "@" account))))
         (or (and (fboundp 'overlook-usage-claude-login)
                  (overlook-usage-claude-login))
             account)

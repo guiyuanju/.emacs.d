@@ -404,6 +404,12 @@ run, such as over TRAMP."
       (unless (equal (buffer-name buffer) name)
         (overlook-agent-call buffer 'rename name)))))
 
+(defun overlook-service--account-title (account)
+  "What the user is shown for Claude's ACCOUNT: for its own login the address."
+  (or (and (equal account "login")
+           (alist-get 'login (alist-get 'claude (alist-get 'accounts overlook-service--view))))
+      account))
+
 (defun overlook-service--accounts (&optional name)
   "The (CURRENT . NAMES) of the Claude accounts the service knows, or nil.
 With NAME, have it start Claude agents as that one, whoever asks for them.
@@ -412,11 +418,12 @@ For `overlook-agent-shell-claude-accounts-function'."
       (overlook-service-call "account" `((args . ((kind . "claude") (name . ,name))))
                              (lambda (_) (message "New Claude agents run as %s" name)))
     (when-let* ((accounts (alist-get 'claude (alist-get 'accounts overlook-service--view))))
-      (cons (alist-get 'current accounts) (alist-get 'names accounts)))))
+      (mapcar #'overlook-service--account-title
+              (cons (alist-get 'current accounts) (append (alist-get 'names accounts) nil))))))
 
 (defun overlook-service--sync-account (buffer agent)
   "Note in BUFFER the Claude account AGENT runs as."
-  (when-let* ((account (alist-get 'account agent))
+  (when-let* ((account (overlook-service--account-title (alist-get 'account agent)))
               ((equal (alist-get 'kind agent) "claude")))
     (with-current-buffer buffer
       (unless (equal overlook-agent-shell--claude-account account)
@@ -663,7 +670,9 @@ Interactively it is the agent at point, or the current one."
            (account (alist-get 'account row))
            (url (alist-get 'url row)))
        (cons (propertize (if account (concat kind " @" account) kind)
-                         'overlook-account (or account (alist-get 'login row))
+                         'overlook-account (or account
+                                               (alist-get 'login (alist-get (intern kind) (alist-get 'accounts overlook-service--view)))
+                                               (alist-get 'login row))
                          'overlook-action (and url (lambda () (interactive) (browse-url-default-browser url)))
                          'help-echo "RET opens the provider's usage page")
              (mapcar (lambda (window)
