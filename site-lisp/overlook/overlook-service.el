@@ -155,8 +155,45 @@ An error is shown as a message."
       (run-at-time 0 nil #'overlook-service--draw canvases))
     ;; Only the last matters: each says everything.
     (when view
+      (overlook-service--tell-releases overlook-service--view view)
       (setq overlook-service--view view)
       (run-at-time 0 nil #'overlook-service--sync))))
+
+(defun overlook-service--release-text (release)
+  "What the user is told of RELEASE, or nil."
+  (let-alist release
+    (cond ((equal .phase "cancelled") nil)
+          ((and .ended .problem) (format "Not all of %s is released: %s" .project .problem))
+          (.ended (format "Released %s" .project))
+          (.problem (format "%s is not pushed yet: %s" .project .problem))
+          ((not .safe) (format "Releasing %s…" .project))
+          (.waiting (format "You can go.  Agents of %s still at work: %s" .project (string-join .waiting ", "))))))
+
+(defun overlook-service--tell-releases (old new)
+  "Tell the user of the releases in view NEW that are not as in OLD."
+  (when old
+    (dolist (release (alist-get 'releases new))
+      (let ((text (overlook-service--release-text release)))
+        (when (and text
+                   (not (equal text (seq-some
+                                     (lambda (r) (and (equal (alist-get 'project r) (alist-get 'project release))
+                                                      (overlook-service--release-text r)))
+                                     (alist-get 'releases old)))))
+          (run-at-time 0 nil #'message "%s" text))))))
+
+(defun overlook-service-release (cancel)
+  "Leave a project for another Mac: push what there is, now and as agents finish.
+Each agent leaves a note, and nothing asks for the user any more.
+With prefix argument CANCEL, stay after all."
+  (interactive "P")
+  (let ((here (overlook-service--project (current-buffer))))
+    (overlook-service-call
+     "projects" nil
+     (lambda (projects)
+       (let ((id (completing-read (if cancel "Cancel the release of: " "Release project: ")
+                                  (mapcar (lambda (p) (alist-get 'id p)) projects) nil t nil nil here)))
+         (overlook-service-call (if cancel "cancel-release" "release")
+                                `((args . ((project . ,id))))))))))
 
 (defun overlook-service--draw (sessions)
   "Draw what the agents of SESSIONS show, those that have a buffer."
