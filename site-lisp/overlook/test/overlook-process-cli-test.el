@@ -1,4 +1,4 @@
-;;; overlook-process-cli-test.el --- Tests for bin/overlook's Emacs side -*- lexical-binding: t; -*-
+;;; overlook-process-cli-test.el --- Tests for bin/overlook-process's Emacs side -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'overlook-process-cli)
@@ -31,7 +31,7 @@
   "The caller's environment, NUL separated, the calls pass.")
 
 (defun overlook-process-cli-test--call (directory &rest args)
-  "Run bin/overlook's Emacs side with ARGS in DIRECTORY.
+  "Run bin/overlook-process's Emacs side with ARGS in DIRECTORY.
 Returns (CODE ID TEXT)."
   (let ((output (make-temp-file "overlook-cli-out"))
         (encode (lambda (text) (base64-encode-string (encode-coding-string text 'utf-8) t))))

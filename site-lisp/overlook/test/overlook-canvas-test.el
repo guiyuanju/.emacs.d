@@ -77,9 +77,9 @@
                ((symbol-function 'overlook-agent-buffers) (lambda (&rest _) (list buffer)))
                ((symbol-function 'overlook-agent-session) (lambda (_) "s")))
        (overlook-service--read-lines
-        nil '("{\"value\":{\"agents\":[]}}"
-              "{\"canvas\":{\"session\":\"s\",\"canvas\":{\"components\":[{\"id\":\"p\",\"type\":\"text\",\"text\":\"1\"}]}}}"
-              "{\"canvas\":{\"session\":\"s\",\"canvas\":{\"components\":[{\"id\":\"p\",\"type\":\"text\",\"text\":\"2\"}]}}}"))
+        '("{\"value\":{\"agents\":[]}}"
+          "{\"canvas\":{\"session\":\"s\",\"canvas\":{\"components\":[{\"id\":\"p\",\"type\":\"text\",\"text\":\"1\"}]}}}"
+          "{\"canvas\":{\"session\":\"s\",\"canvas\":{\"components\":[{\"id\":\"p\",\"type\":\"text\",\"text\":\"2\"}]}}}"))
        (should (equal overlook-service--view '((agents))))
        (apply (car (assq 'overlook-service--draw timers)) (cdr (assq 'overlook-service--draw timers)))
        (should (equal calls '((show (:id "p" :type "text" :text "2")))))))))

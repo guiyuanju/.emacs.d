@@ -4,9 +4,13 @@ EMACS ?= emacs
 # otherwise list their directories in OVERLOOK_LOAD_PATH.
 DEPS = $(if $(OVERLOOK_INSTALL_DEPS),-l test/deps.el)
 
-.PHONY: test lint
+.PHONY: test test-service lint
 test:
 	$(EMACS) -Q --batch $(DEPS) -l test/run.el
+
+# With the real daemon and agent-shell.
+test-service:
+	test/service/run.sh
 
 lint:
 	$(EMACS) -Q --batch $(DEPS) -l test/lint.el

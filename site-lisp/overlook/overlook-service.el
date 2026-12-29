@@ -51,17 +51,13 @@
 (require 'overlook-session-host)
 
 (declare-function overlook-usage-scan "overlook-usage" ())
-(declare-function acp--make-system-prompt-param "acp" (&rest args))
 (declare-function agent-shell-make-agent-config "agent-shell" (&rest args))
 (declare-function agent-shell--make-acp-client "agent-shell" (&rest args))
 (declare-function agent-shell--current-shell "agent-shell" ())
 (declare-function agent-shell-session-id "agent-shell" ())
 (declare-function agent-shell--update-header-and-mode-line "agent-shell" ())
-(declare-function agent-shell--mcp-servers "agent-shell" ())
-(declare-function agent-shell--system-prompt "agent-shell" ())
 
 (defvar agent-shell--state)
-(defvar agent-ui-session)
 (defvar overlook-service-mode)
 (defvar overlook-usage-mode)
 (defvar overlook-usage-source-function)
@@ -79,9 +75,6 @@ That is after `overlook-session-host-rejoin', when the projects are there.")
 (defvar overlook-service--syncing nil)
 (defvar overlook-service--draft-timer nil "Timer looking again for a prompt to put a draft at.")
 (defvar overlook-service--asked nil "The persona to show once it has a buffer.")
-(defvar overlook-service--to-show nil
-  "What the service asked to show before it could be, a list (CALL PROCESS TIME).")
-(defvar overlook-service--frontend nil "What the service was last told of this Emacs.")
 
 (defvar-local overlook-service--as nil
   "The id this agent had before, as a list, once looked for.")
@@ -138,7 +131,6 @@ An error is shown as a message."
   "Close the connection for good."
   (when (timerp overlook-service--timer) (cancel-timer overlook-service--timer))
   (when (process-live-p overlook-service--process)
-    (overlook-service--bye)
     (set-process-sentinel overlook-service--process #'ignore)
     (delete-process overlook-service--process))
   (setq overlook-service--timer nil overlook-service--process nil overlook-service--view nil))
@@ -149,23 +141,15 @@ An error is shown as a message."
     (process-send-string
      process (concat (encode-coding-string (json-serialize object :null-object nil) 'utf-8) "\n"))))
 
-(defun overlook-service--bye ()
-  "Tell the service that Emacs leaves on purpose.
-It starts one again that disappears without saying so."
-  (ignore-errors (overlook-service--write overlook-service--process '((bye . t)))))
-
-(defun overlook-service--read-lines (process lines)
-  "Take LINES that the service wrote on PROCESS."
+(defun overlook-service--read-lines (lines)
+  "Take LINES that the service wrote."
   (let (view canvases)
     (dolist (line lines)
       (let ((message (if (overlook-canvas-line-p line)
                          (progn (cl-pushnew (overlook-canvas-take line) canvases :test #'equal) nil)
                        (overlook-service--read line))))
         (when-let* ((value (alist-get 'value message)))
-          (setq view value))
-        (when-let* ((call (alist-get 'call message)))
-          ;; Out of the filter, where quitting is off.
-          (run-at-time 0 nil #'overlook-service--called process call))))
+          (setq view value))))
     ;; Out of the filter, and once for all that came together.
     (when canvases
       (run-at-time 0 nil #'overlook-service--draw canvases))
@@ -187,8 +171,7 @@ It starts one again that disappears without saying so."
     (if-let* ((process (overlook-session-host--connect)))
         (let ((rest ""))
           (setq overlook-service--process process
-                overlook-service--importing nil
-                overlook-service--frontend nil)
+                overlook-service--importing nil)
           (set-process-sentinel process
                                 (lambda (process _event)
                                   (unless (process-live-p process) (overlook-service--retry))))
@@ -197,37 +180,16 @@ It starts one again that disappears without saying so."
            (lambda (_process text)
              (let ((lines (split-string (concat rest text) "\n")))
                (setq rest (car (last lines)))
-               (overlook-service--read-lines process (butlast lines)))))
+               (overlook-service--read-lines (butlast lines)))))
           (overlook-service--write
-           process `((op . "team") (args . ((name . "Emacs") (pid . ,(emacs-pid)) (shows . t)
-                                           ,@(and (overlook-canvas-available-p) '((canvas . t)))))))
-          (overlook-service--tell-frontend))
+           process `((op . "team")
+                     ,@(and (overlook-canvas-available-p) '((args . ((canvas . t))))))))
       (overlook-service--retry))))
 
 (defun overlook-service--retry ()
   "Connect again soon."
   (unless (timerp overlook-service--timer)
     (setq overlook-service--timer (run-at-time 2 nil #'overlook-service--connect))))
-
-(defun overlook-service--tell-frontend ()
-  "Tell the service what this Emacs wants in the sessions it opens by itself.
-Those are agent-shell's MCP servers and system prompt.  {id} and {dir}
-stand for the agent's."
-  (let* ((session
-          (with-temp-buffer
-            (setq-local agent-shell--state (list (cons :supports-system-prompt t)
-                                                 (cons :agent-config nil))
-                        agent-shell-cwd-function (lambda () "{dir}")
-                        agent-ui-session "{id}")
-            (list (append (ignore-errors (agent-shell--mcp-servers)) nil)
-                  (ignore-errors (agent-shell--system-prompt)))))
-         (frontend
-          `((env . ((AGENT_UI_SESSION . "{id}")))
-            (mcpServers . ,(vconcat (car session)))
-            ,@(acp--make-system-prompt-param :system-prompt (cadr session)))))
-    (unless (equal frontend overlook-service--frontend)
-      (setq overlook-service--frontend frontend)
-      (overlook-service-call "frontend" `((args . ,frontend))))))
 
 ;;; Agents and their buffers
 
@@ -513,10 +475,7 @@ For `overlook-agent-shell-claude-accounts-function'."
                     (not (with-current-buffer buffer (derived-mode-p 'agent-shell-mode))))
           (overlook-service--adopt buffer)))
       (overlook-service--sync-saved)
-      (overlook-service--show-asked)
-      (overlook-service--show-pending)
-      (when (process-live-p overlook-service--process)
-        (overlook-service--tell-frontend)))
+      (overlook-service--show-asked))
     (when (bound-and-true-p overlook-usage-mode) (overlook-usage-scan))
     (overlook-refresh)))
 
@@ -531,57 +490,6 @@ For `overlook-agent-shell-claude-accounts-function'."
                         (member (alist-get 'id session) named)))
                  sessions)))
   (overlook-service--sync))
-
-;;; What the service asks of Emacs
-
-(defun overlook-service--show (session)
-  "Bring up Emacs with the agent of SESSION; nil when it is not known."
-  (let ((buffer (seq-find (lambda (buffer) (equal (overlook-service--session buffer) session))
-                          (overlook-agent-buffers)))
-        (agent (seq-find (lambda (agent) (equal (alist-get 'session agent) session))
-                         (overlook-service--agents)))
-        (saved (seq-find (lambda (saved) (equal (alist-get 'session saved) session))
-                         overlook-agent-saved)))
-    (when (or buffer agent saved)
-      (select-frame-set-input-focus (selected-frame))
-      (cond (buffer (overlook-agent-visit buffer))
-            (agent (overlook-agent-visit (overlook-service--open agent)))
-            (t (overlook-agent-resume-visit saved)))
-      t)))
-
-(defun overlook-service--called (process call)
-  "Do CALL, which the service wrote on PROCESS, and answer it."
-  (let ((answer (lambda (&optional error)
-                  (overlook-service--write process `((answer . ,(alist-get 'id call))
-                                                     (error . ,(or error "")))))))
-    (condition-case err
-        (pcase (alist-get 'method call)
-          ("ping" (funcall answer))
-          ("quit" (funcall answer)
-           (run-at-time 0.2 nil #'overlook-service--quit))
-          ("show"
-           (cond ((overlook-service--show (alist-get 'session call)) (funcall answer))
-                 ((and overlook-service--opening overlook-service--view)
-                  (funcall answer "Emacs does not know that agent"))
-                 (t (setq overlook-service--to-show (list call process (float-time))))))
-          (method (funcall answer (format "Emacs cannot %s" method))))
-      (error (funcall answer (error-message-string err))))))
-
-(defun overlook-service--show-pending ()
-  "Show what the service asked for while Emacs was starting, unless it gave up."
-  (when overlook-service--opening
-    (pcase overlook-service--to-show
-      (`(,call ,process ,time)
-       (setq overlook-service--to-show nil)
-       (when (< (- (float-time) time) 25)
-         (overlook-service--called process call))))))
-
-(defun overlook-service--quit ()
-  "Save every file buffer without asking, then quit.
-The service starts Emacs again."
-  (message "overlook-sessiond: restarting Emacs")
-  (save-some-buffers t)
-  (kill-emacs))
 
 ;;; Starting and leaving
 
@@ -647,15 +555,6 @@ Called in the shell's buffer, by `overlook-session-host--wrap'."
                              '("PATH" "OVERLOOK_AGENT" "COURIER_ID" "ANTHROPIC_API_KEY"
                                "CLAUDE_CODE_EXECUTABLE" "CLAUDE_CODE_OAUTH_TOKEN"))))
                      ","))))))
-
-(defun overlook-service--name-canvas ()
-  "Have Agent UI know this shell by the name its agent was given.
-Emacs names the sessions it starts, the service the others."
-  (when-let* ((session (alist-get 'session overlook-agent-resuming))
-              (agent (seq-find (lambda (agent) (equal (alist-get 'session agent) session))
-                               (overlook-service--agents)))
-              ((alist-get 'hosted agent)))
-    (setq-local agent-ui-session (alist-get 'id agent))))
 
 (defun overlook-service--end (buffer)
   "Have the service end agent BUFFER, which is about to be killed."
@@ -941,9 +840,7 @@ TEXT defaults to the region.  NAME is read when there are several."
      (overlook-sections overlook-service--personas-section -9)
      (overlook-agent-save-functions overlook-service--saved)
      (overlook-data-functions overlook-service-data)
-     (kill-emacs-hook overlook-service--bye)
-     (agent-shell-mode-hook overlook-service--watch-kill)
-     (agent-shell-mode-hook overlook-service--name-canvas -50)))
+     (agent-shell-mode-hook overlook-service--watch-kill)))
   (if overlook-service-mode
       (progn
         (overlook-session-host-mode 1)

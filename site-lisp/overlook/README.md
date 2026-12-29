@@ -299,18 +299,18 @@ user attention. Closing the laptop lid can still suspend execution.
 ```
 
 An agent's own background commands are invisible to you and die with
-it.  The `overlook` command in `bin/`, put on the PATH
+it.  The `overlook-process` command in `bin/`, put on the PATH
 of your agents, runs them in Emacs instead: in a buffer of the
 agent's project, listed on the dashboard, outliving the agent's turn.
 
 ```sh
-overlook run --label web -- npm run dev    # left alone if web runs it already
-overlook ps [--all] [--json]
-overlook capture web --tail 40
-overlook send web 'y'                      # then Enter; key web ctrl+c presses keys
-overlook run --label test --wait --for 20m -- go test ./...
-overlook wait test --for 10m               # exits with its status; 124 on timeout
-overlook stop web                          # interrupt; kill web kills its buffer
+overlook-process run --label web -- npm run dev    # left alone if web runs it already
+overlook-process ps [--all] [--json]
+overlook-process capture web --tail 40
+overlook-process send web 'y'                      # then Enter; key web ctrl+c presses keys
+overlook-process run --label test --wait --for 20m -- go test ./...
+overlook-process wait test --for 10m               # exits with its status; 124 on timeout
+overlook-process stop web                          # interrupt; kill web kills its buffer
 ```
 
 A program is named by its label, looked up in the caller's project
@@ -329,8 +329,8 @@ Waiting happens in the script, so Emacs never blocks.  The
 `overlook-process` skill tells agents to use it; link it from
 `~/.claude/skills/` or `~/.codex/skills/`.
 
-`overlook run` runs what it is given, as the agent's own shell would,
-but under one command name: an agent's permission rules see `overlook run`,
+`overlook-process run` runs what it is given, as the agent's own shell would,
+but under one command name: an agent's permission rules see `overlook-process run`,
 not the command, so do not allow it without asking.
 
 ### Agents working together
@@ -342,9 +342,8 @@ not the command, so do not allow it without asking.
 
 `overlook-sessiond`, a daemon that is not part of this package, runs the
 agents, so they outlive Emacs, and gives them a command to message, spawn
-and monitor each other.  That is called `overlook` too: put its folder first
-on the PATH, and it leaves `run`, `ps` and the like to the one above.  With `overlook-service-mode`
-Emacs is its frontend.  On the dashboard:
+and monitor each other.  With `overlook-service-mode` Emacs is one of its
+clients, by the interface that all of them have.  On the dashboard:
 
 - A spawned agent opens in the project it works in.  Its row shows
   `← parent`, and `✉N` while messages wait for it.  One handed off to you

@@ -23,12 +23,12 @@
 
 ;;; Commentary:
 
-;; What bin/overlook runs in Emacs, so that an agent, or any script,
+;; What bin/overlook-process runs in Emacs, so that an agent, or any script,
 ;; starts its long-running programs where the user sees them: in a
 ;; buffer of the project, listed on the dashboard, outliving the
 ;; agent's turn, readable and stoppable by the user and other agents.
 ;;
-;; Waiting happens in bin/overlook, which asks `state' again and again:
+;; Waiting happens in bin/overlook-process, which asks `state' again and again:
 ;; Emacs never blocks on a program.
 
 ;;; Code:
@@ -39,10 +39,10 @@
 (declare-function overlook-service-buffer "overlook-service")
 (declare-function overlook-agent-project "overlook-agent-core")
 
-(define-error 'overlook-process-cli-error "overlook")
+(define-error 'overlook-process-cli-error "overlook-process")
 
 (defvar overlook-process-cli--environment nil
-  "The caller's environment, for the commands `overlook run' starts.")
+  "The caller's environment, for the commands `overlook-process run' starts.")
 
 (defconst overlook-process-cli--private-variables
   '("OVERLOOK_AGENT" "COURIER_ID" "TERM" "TERMCAP" "COLUMNS" "LINES" "INSIDE_EMACS")
@@ -55,7 +55,7 @@ agent; the rest describe the caller's terminal.")
   (signal 'overlook-process-cli-error (list code (apply #'format format-string args))))
 
 (defconst overlook-process-cli--usage
-  "Usage: overlook run [--label L] [--cwd DIR] [--wait] [--for DUR] -- CMD... \
+  "Usage: overlook-process run [--label L] [--cwd DIR] [--wait] [--for DUR] -- CMD... \
 | ps [--all] [--json] | capture NAME [--tail N] | send [--raw] NAME TEXT \
 | key NAME KEY... | wait NAME [--for DUR] | stop NAME | kill NAME")
 
@@ -105,7 +105,7 @@ PROJECT is called only for a label."
                                       labeled)
                           labeled)))
           (pcase found
-            ('nil (overlook-process-cli--fail 3 "No program %s; `overlook ps --all' lists them" name))
+            ('nil (overlook-process-cli--fail 3 "No program %s; `overlook-process ps --all' lists them" name))
             (`(,buffer) buffer)
             (_ (overlook-process-cli--fail
                 3 "Program %s is ambiguous; name one by its id:\n%s" name
@@ -164,7 +164,7 @@ PROJECT is called only for a label."
     (_ (mapconcat #'shell-quote-argument args " "))))
 
 (defun overlook-process-cli--run (from directory args)
-  "Do `overlook run' with ARGS for agent FROM in DIRECTORY.
+  "Do `overlook-process run' with ARGS for agent FROM in DIRECTORY.
 Returns (TEXT . ID)."
   (pcase-let* ((`(,options . ,positional) (overlook-process-cli--parse args '("--label" "--cwd") nil))
                (command (overlook-process-cli--command positional))
@@ -179,18 +179,18 @@ Returns (TEXT . ID)."
                                             (or (overlook-process-cli--project from directory) 'none)))
                   (overlook-process-busy
                    (overlook-process-cli--fail
-                    3 "%s; give another --label, or stop it first with `overlook stop %s'"
+                    3 "%s; give another --label, or stop it first with `overlook-process stop %s'"
                     (nth 2 err) (overlook-process-get (nth 1 err) 'label)))))
                (label (overlook-process-get buffer 'label)))
     (cons (if started
-              (format "Started %s as %s in %s.  `overlook capture %s' reads its output."
+              (format "Started %s as %s in %s.  `overlook-process capture %s' reads its output."
                       label (buffer-name buffer) (abbreviate-file-name directory) label)
             (format "%s is running already as %s, so it was left alone: %s"
                     label (buffer-name buffer) (overlook-process--brief buffer)))
           (buffer-name buffer))))
 
 (defun overlook-process-cli--ps (project args)
-  "Do `overlook ps' with ARGS for the caller in PROJECT, or in none."
+  "Do `overlook-process ps' with ARGS for the caller in PROJECT, or in none."
   (pcase-let* ((`(,options . ,positional) (overlook-process-cli--parse args nil '("--all" "--json")))
                (every (or (alist-get '--all options) (null project)))
                (buffers (overlook-process-buffers
@@ -201,7 +201,7 @@ Returns (TEXT . ID)."
            (json-encode (vconcat (mapcar #'overlook-process-cli--fields buffers))))
           (buffers (mapconcat #'overlook-process-cli--line buffers "\n"))
           (every "No programs.")
-          (t (format "No programs in project %s; `overlook ps --all' lists every project's." project)))))
+          (t (format "No programs in project %s; `overlook-process ps --all' lists every project's." project)))))
 
 (defun overlook-process-cli-dispatch (from directory command args)
   "Do COMMAND with ARGS for agent FROM, or nil, in DIRECTORY.
@@ -219,19 +219,19 @@ Returns TEXT, or (TEXT . ID) naming the program it is about."
        (pcase-let* ((`(,options . ,positional) (overlook-process-cli--parse rest '("--tail") nil))
                     (tail (alist-get '--tail options "100")))
          (unless (and (= (length positional) 1) (string-match-p "\\`[0-9]+\\'" tail))
-           (overlook-process-cli--fail 2 "Usage: overlook capture NAME [--tail N]"))
+           (overlook-process-cli--fail 2 "Usage: overlook-process capture NAME [--tail N]"))
          (overlook-process-text (funcall target (car positional))
                                 (let ((n (string-to-number tail))) (and (> n 0) n)))))
       (`("send" . ,rest)
        (pcase-let ((`(,options . ,positional) (overlook-process-cli--parse rest nil '("--raw"))))
          (unless (= (length positional) 2)
-           (overlook-process-cli--fail 2 "Usage: overlook send [--raw] NAME TEXT"))
+           (overlook-process-cli--fail 2 "Usage: overlook-process send [--raw] NAME TEXT"))
          (let ((buffer (funcall target (car positional))))
            (overlook-process-send buffer (concat (cadr positional)
                                                  (if (alist-get '--raw options) "" "\r")))
            (format "Sent to %s." (buffer-name buffer)))))
       (`("key" ,name . ,keys)
-       (unless keys (overlook-process-cli--fail 2 "Usage: overlook key NAME KEY..."))
+       (unless keys (overlook-process-cli--fail 2 "Usage: overlook-process key NAME KEY..."))
        (let ((bytes (mapconcat #'overlook-process-cli--key keys ""))
              (buffer (funcall target name)))
          (overlook-process-send buffer bytes)
@@ -257,8 +257,8 @@ Returns TEXT, or (TEXT . ID) naming the program it is about."
 
 (defun overlook-process-cli (output from directory environment command &rest args)
   "Do COMMAND with ARGS for agent FROM in DIRECTORY, writing to file OUTPUT.
-ENVIRONMENT is the caller's, for what `overlook run' starts.  Called
-by bin/overlook, which encodes every argument but OUTPUT with base64.
+ENVIRONMENT is the caller's, for what `overlook-process run' starts.  Called
+by bin/overlook-process, which encodes every argument but OUTPUT with base64.
 OUTPUT's first line is the exit code, then a tab and the id of the
 program it is about, if any; the rest is what to print."
   (let ((result
