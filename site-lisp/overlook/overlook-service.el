@@ -209,6 +209,21 @@ With prefix argument AGAIN, even if some Mac went on with it already."
          (overlook-service-call "takeover" `((args . ((project . ,id) (again . ,(if again t :false)))))
                                 (lambda (it) (message "%s goes on with %s as %s left it" (alist-get 'id it) id (alist-get 'mac it)))))))))
 
+(defun overlook-service-auto (name)
+  "Have tasks of plans use the account, or be of the workspace, NAME, or no more."
+  (interactive
+   (let* ((all (seq-remove (lambda (a) (alist-get 'with a)) (alist-get 'auto overlook-service--view)))
+          (names (mapcar (lambda (a)
+                           (cons (format "%s (%s)" (alist-get 'title a) (if (eq (alist-get 'on a) t) "on" "off"))
+                                 (alist-get 'name a)))
+                         all)))
+     (unless names (user-error "The service has nothing to switch"))
+     (list (cdr (assoc (completing-read "Switch for tasks of plans: " names nil t) names)))))
+  (let* ((it (seq-find (lambda (a) (equal (alist-get 'name a) name)) (alist-get 'auto overlook-service--view)))
+         (on (not (eq (alist-get 'on it) t))))
+    (overlook-service-call "auto" `((args . ((name . ,name) (on . ,(if on t :false)))))
+                           (lambda (_) (message "Tasks of plans %s %s" (if on "may use" "no longer use") (alist-get 'title it))))))
+
 (defun overlook-service--draw (sessions)
   "Draw what the agents of SESSIONS show, those that have a buffer."
   (dolist (buffer (overlook-agent-buffers))
