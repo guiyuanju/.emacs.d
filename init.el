@@ -1619,14 +1619,13 @@ evil-collection's xwidget setup runs after xwwp loads and makes f undefined."
   (dolist (command '(image-rotate image-flip-horizontally image-flip-vertically))
     (advice-add command :after #'iuiw-agent-shell-image-refit-at-point)))
 
-;; agent 回复里的 ```d2 代码块显示成图片，并让 agent 画图用 d2 而不是 mermaid。
+;; agent 回复里的 ```d2 代码块显示成图片；让 agent 用 d2 画图的提示由 overlook 服务给。
 (use-package iuiw-agent-shell-d2
   :ensure nil
   :after agent-shell
   :demand t
   :config
-  (add-hook 'agent-shell-markdown-render-functions #'iuiw-agent-shell-d2-render)
-  (setq agent-shell-system-prompt iuiw-agent-shell-d2-system-prompt))
+  (add-hook 'agent-shell-markdown-render-functions #'iuiw-agent-shell-d2-render))
 
 ;; agent 在 session 窗口底部的画布上显示进度、表格、图表。agent 用 `overlook ui' 交给 overlook 服务，
 ;; 服务发给各个前端，这个包在 Emacs 里画，所以不再由它告诉 agent 怎么画，也不装它的 MCP 工具；

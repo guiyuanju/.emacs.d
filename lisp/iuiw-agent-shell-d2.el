@@ -1,13 +1,11 @@
 ;;; iuiw-agent-shell-d2.el --- Render d2 diagrams in agent-shell -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; agent 回复里的 ```d2 代码块用 d2 CLI 渲染成 SVG 图片，替换掉源码显示；
+;; agent 回复里的 ```d2 代码块显示成 SVG 图片，替换掉源码显示；
 ;; 复制为 markdown 时仍得到源码。挂在 `agent-shell-markdown-render-functions' 上。
 ;;
-;; 用 d2 不用 mermaid：mermaid 只能靠浏览器排版（mmdc 要拉起 headless Chrome），
-;; d2 是原生程序，几毫秒出 SVG，文字是普通 <text>，Emacs 的 librsvg 画得出来。
-;; 所以同时在系统提示里让 agent 画图用 d2。画布（`overlook ui'）也有 graph，那是给会变化的
-;; 结构用的，所以这里说明静态的图留在回复里。
+;; 图由 `overlook diagram' 画（里面是 d2 CLI），和手机页同一份代码；不经过服务，约 0.1 秒，
+;; 所以可以同步等。让 agent 用 d2 画图的提示也在 overlookd 里，不启动自 Emacs 的 agent 也有。
 
 ;;; Code:
 
@@ -22,36 +20,24 @@
   "Render d2 diagrams in agent-shell."
   :group 'agent-shell)
 
-(defcustom iuiw-agent-shell-d2-program "d2"
-  "The d2 executable."
+(defcustom iuiw-agent-shell-d2-program "overlook"
+  "The overlook executable, whose `diagram' draws D2."
   :type 'string)
 
-(defcustom iuiw-agent-shell-d2-themes '((dark . 200) (light . 0))
-  "D2 theme id for each frame `background-mode'."
-  :type '(alist :key-type symbol :value-type integer))
-
-(defconst iuiw-agent-shell-d2-system-prompt
-  "To draw a diagram, write it in D2 (d2lang.com) in a ```d2 fenced block,
-never Mermaid.  The client renders d2 blocks as images.
-Static diagrams (architecture, flows, relations) stay in your reply as d2,
-not on the canvas (overlook ui).  Use the canvas for what changes as you
-work and for data (tables, charts, figures)."
-  "Tells the agent to draw diagrams in d2.")
-
 (defvar iuiw-agent-shell-d2--cache (make-hash-table :test #'equal)
-  "SVG bytes, or :error, keyed by (THEME . SOURCE).
+  "SVG bytes, or :error, keyed by (DARK . SOURCE).
 Streaming passes and session restores render the same block again.")
 
-(defun iuiw-agent-shell-d2--svg (source theme)
-  "Return SOURCE rendered with d2 THEME as unibyte SVG, or :error."
-  (with-memoization (gethash (cons theme source) iuiw-agent-shell-d2--cache)
+(defun iuiw-agent-shell-d2--svg (source dark)
+  "Return SOURCE rendered as unibyte SVG, for a DARK background or a light one, or :error."
+  (with-memoization (gethash (cons dark source) iuiw-agent-shell-d2--cache)
     (with-temp-buffer
       (set-buffer-multibyte nil)
       (let ((coding-system-for-write 'utf-8)
             (coding-system-for-read 'binary))
-        (if (eq 0 (call-process-region
-                   source nil iuiw-agent-shell-d2-program nil '(t nil) nil
-                   "--theme" (number-to-string theme) "--pad" "16" "-" "-"))
+        (if (eq 0 (apply #'call-process-region
+                         source nil iuiw-agent-shell-d2-program nil '(t nil) nil
+                         "diagram" (and dark '("--dark"))))
             (buffer-string)
           :error)))))
 
@@ -82,8 +68,7 @@ For `agent-shell-markdown-render-functions'.  A block d2 rejects is
 left to the built-in passes, which show it as code."
   (when (and (display-images-p)
              (executable-find iuiw-agent-shell-d2-program))
-    (let ((theme (alist-get (frame-parameter nil 'background-mode)
-                            iuiw-agent-shell-d2-themes 0)))
+    (let ((dark (eq (frame-parameter nil 'background-mode) 'dark)))
       (dolist (block (map-elt context :source-blocks))
         (when-let* (((equal (map-elt block :language) "d2"))
                     ((map-elt block :complete))
@@ -92,7 +77,7 @@ left to the built-in passes, which show it as code."
                     (end (marker-position (map-nested-elt block '(:block :end))))
                     ((<= (point-min) start end (point-max)))
                     ((not (get-text-property start 'agent-shell-markdown-frozen)))
-                    (svg (iuiw-agent-shell-d2--svg body theme))
+                    (svg (iuiw-agent-shell-d2--svg body dark))
                     ((stringp svg)))
           ;; The block ends after the closing fence's newline; leave that
           ;; newline undisplayed so the next line starts below the image.

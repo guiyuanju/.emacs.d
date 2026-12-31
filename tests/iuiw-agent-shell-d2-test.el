@@ -13,7 +13,7 @@
       (agent-shell-markdown-convert markdown))))
 
 (ert-deftest iuiw-agent-shell-d2-test-renders-block-as-image ()
-  (skip-unless (executable-find iuiw-agent-shell-d2-program))
+  (skip-unless (and (executable-find iuiw-agent-shell-d2-program) (executable-find "d2")))
   (let* ((s (iuiw-agent-shell-d2-test--convert
              "Before\n\n```d2\na: 开始\na -> b\n```\nAfter **bold**\n"))
          (pos (string-search "```d2" s))
@@ -27,7 +27,7 @@
     (should (string-suffix-p "After bold\n" (substring-no-properties s)))))
 
 (ert-deftest iuiw-agent-shell-d2-test-leaves-invalid-block-as-code ()
-  (skip-unless (executable-find iuiw-agent-shell-d2-program))
+  (skip-unless (and (executable-find iuiw-agent-shell-d2-program) (executable-find "d2")))
   (let ((s (iuiw-agent-shell-d2-test--convert "```d2\na -> {\n```\n")))
     (should-not (string-search "```" s))
     (should-not (get-text-property (string-search "a -> {" s) 'display s))))
